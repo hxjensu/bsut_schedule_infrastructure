@@ -1,0 +1,10 @@
+*
+!Dockerfile
+!nginx.conf
+!upstreams.conf
+!denylist.geo
+
+!errors/
+!errors/**
+!firewall/
+!firewall/**

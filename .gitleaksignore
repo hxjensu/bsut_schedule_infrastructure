@@ -1,0 +1,8 @@
+# The following line-specific findings are false positives for release image
+# references/digests. Keep this list exact; any finding elsewhere must fail CI.
+deploy/image-releases/2026-10-28-1.json:generic-api-key:28
+deploy/image-releases/2026-10-30-guest-ui-1.json:generic-api-key:29
+deploy/image-releases/2026-10-16-1.json:generic-api-key:15
+deploy/image-releases/2026-10-21-1.json:generic-api-key:29
+deploy/image-releases/2026-10-17-1.json:generic-api-key:29
+deploy/image-releases/2026-10-19-1.json:generic-api-key:29

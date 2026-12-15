@@ -1,0 +1,15 @@
+__pycache__
+*.pyc
+.env*
+*.token
+.git
+
+# Never send local credentials to the image builder.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/id_rsa
+**/id_ed25519

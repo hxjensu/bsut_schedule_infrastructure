@@ -1,0 +1,30 @@
+{
+  "release": "2026-11-03-compact-1",
+  "images": {
+    "xjensu/table-bsut-by:2026-11-03-compact-1": {
+      "local_image_size": "389MB",
+      "source_commit": "546b0bd",
+      "architecture": "amd64"
+    },
+    "xjensu/table-api:2026-11-03-compact-1": {
+      "local_image_size": "1.23GB",
+      "source_commit": "a600c25",
+      "architecture": "amd64",
+      "exiftool_version": "12.70",
+      "exiftool_archive_sha256": "4cb2522445cc3e3f3bd13904c6aeaeada5fc5a5e2498d7abad2957dcb42caffe"
+    },
+    "xjensu/excel-processor:2026-11-03-compact-1": {
+      "local_image_size": "548MB",
+      "source_commit": "7341f80",
+      "architecture": "amd64"
+    }
+  },
+  "previous_image_sizes": {
+    "table-bsut-by": "1.73GB",
+    "table-api": "2.99GB",
+    "excel-processor": "1.13GB"
+  },
+  "production_server_deployed": false,
+  "local_deployment_verified": false,
+  "persistent_volumes_reset": false
+}

@@ -1,0 +1,43 @@
+{
+  "release": "2026-10-30-guest-ui-1",
+  "infrastructure_branch": "main",
+  "images": {
+    "xjensu/table-minio-init:2026-10-17-1": {
+      "digest": "xjensu/table-minio-init@sha256:ea668a77fe315d14cf5a960ef98cb41c6218ace60bd87268043189c870b8baec",
+      "architecture": "amd64"
+    },
+    "xjensu/table-api:2026-10-28-1": {
+      "digest": "xjensu/table-api@sha256:6b304da377c13532e65cb245ba514b6737b8475154239c437e74047bccc9c984",
+      "architecture": "amd64"
+    },
+    "xjensu/excel-processor:2026-10-28-1": {
+      "digest": "xjensu/excel-processor@sha256:c5ba1849d758514afa5fa996b72cfd7cf82929a4c27c906d89630fb6bd35766c",
+      "architecture": "amd64"
+    },
+    "xjensu/table-edge:2026-10-28-1": {
+      "digest": "xjensu/table-edge@sha256:1b5a6826d8cc65ad99565024f1051ebd55172e50bce0ec1619a74425f0fb8994",
+      "architecture": "amd64"
+    },
+    "xjensu/table-bsut-by:2026-10-30-guest-ui-1": {
+      "digest": "xjensu/table-bsut-by@sha256:bad9f4e613366bfc78d7d8dc3532e370a18ce89a5f35ccddc4fad759f07d8b45",
+      "index_digest": "xjensu/table-bsut-by@sha256:fd4199fc7976c919b890c525a533179e3f03170600e17bde7f7d690167e74bcb",
+      "architecture": "amd64"
+    }
+  },
+  "unchanged_scheduler_image": "xjensu/table-scheduler:2026-10-12-1",
+  "source": {
+    "api_geteway": "71b5ef5d77740dfba93002affcbc95fca7ee1878",
+    "schedule_web": "adfa9e3e0476548ff3612c5790442586ee67a9a1",
+    "excel_processor": "adb74553e4cfdf81059ef729783a802c857020c0",
+    "deploy/edge/nginx.conf": "sha256:f6f7112fca6edfb46324cd6ec4f9d7dbbe766306489d30fdeb99e03bbf64cdbc"
+  },
+  "schema_migrations": [],
+  "rollout_order": [
+    "schedule_web"
+  ],
+  "localhost_only_http_binding": true,
+  "production_server_deployed": false,
+  "local_deployment_verified": false,
+  "optional_operations_console_at_localhost_ops": true,
+  "image_build_succeeded": true
+}

@@ -1,0 +1,12 @@
+{
+  "baseline_digest": "sha256:b7581c24fb206bb72a0e4b8513d0041ca261148f2b719f0e734b69ef266cac80",
+  "baseline_reference": "milk-security-audit/table-redis:security-audit-20261215",
+  "captured_on": "2026-12-15",
+  "entries": [],
+  "expires_on": "2027-01-15",
+  "image": "table-redis",
+  "scanner": "Trivy 0.77.0",
+  "schema_version": 1,
+  "source_commit": "e36e3a1e0032d308f953bbb33116d856b756c065",
+  "source_context": "."
+}

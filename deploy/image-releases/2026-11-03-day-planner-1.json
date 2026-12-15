@@ -1,0 +1,33 @@
+{
+  "release": "2026-11-03-day-planner-1",
+  "infrastructure_branch": "main",
+  "images": {
+    "xjensu/table-bsut-by:2026-11-03-day-planner-1": {
+      "digest": "sha256:ace0642cbc857ae6457dd1d01c4da51f70d6652822a86846072811d1f0d60276",
+      "index_digest": "sha256:c41e6083acfc0a58ab782e1f3a64c28ce61df6d59b0a0e5209086f6edbfab50a",
+      "architecture": "amd64"
+    },
+    "xjensu/table-api:2026-11-03-day-planner-1": {
+      "digest": "sha256:c963b567dcdc695c9fe7d41461bb0ee656e8a3aaa36f51054a9ee7494caae56b",
+      "index_digest": "sha256:a2033e1ff80581ebf0d2994e4a2213a9ef73d0bfddc55c3ce9769700296930be",
+      "architecture": "amd64"
+    }
+  },
+  "unchanged_images": {
+    "excel_processor": "xjensu/excel-processor:2026-11-02-full-update-1",
+    "edge": "xjensu/table-edge:2026-10-28-1",
+    "minio_init": "xjensu/table-minio-init:2026-10-17-1",
+    "scheduler": "xjensu/table-scheduler:2026-10-12-1"
+  },
+  "source_commits": {
+    "milk_schedule_frontend": "546b0bd",
+    "milk_schedule_api": "a600c25"
+  },
+  "schema_migrations": [],
+  "rollout_order": ["api_geteway", "schedule_web", "api_backed_workers"],
+  "production_server_deployed": false,
+  "local_deployment_verified": true,
+  "local_project": "milk_schedule_empty_20261028_excel_upload_fix",
+  "local_checks": ["API readiness", "Rails readiness", "API-backed worker health", "localhost HTTP 200"],
+  "persistent_volumes_reset": false
+}

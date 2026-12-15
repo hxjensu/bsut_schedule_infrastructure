@@ -1,0 +1,848 @@
+# Single-host production: Compose DNS owns service addresses; no registry or registrar sidecars.
+name: ${COMPOSE_PROJECT_NAME:-milk_schedule}
+x-logging: &id001
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+x-api-worker-environment: &api-worker-environment
+  DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.local}
+  REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env.local}
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.local}
+  MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+  MINIO_REGION: ${MINIO_REGION:-ap-southeast-2}
+  MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY in .env.local}
+  MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY in .env.local}
+  MINIO_BUCKET: ${MINIO_BUCKET:-uploads}
+  S3_BUCKET: ${S3_BUCKET:-uploads}
+  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+  MEDIA_QUARANTINE_BUCKET: ${MEDIA_QUARANTINE_BUCKET:-media-quarantine}
+  MEDIA_CLEAN_BUCKET: ${MEDIA_CLEAN_BUCKET:-media-clean}
+  MEDIA_MAX_FILE_SIZE: ${MEDIA_MAX_FILE_SIZE:-52428800}
+  ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-900}
+  REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-1209600}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
+  WHOIS_ENABLED: ${WHOIS_ENABLED:-true}
+  WHOIS_CACHE_TTL: ${WHOIS_CACHE_TTL:-3600}
+  ACCESS_LOG_PATH: /dev/stdout
+  ACCESS_LOG_QUEUE_SIZE: ${ACCESS_LOG_QUEUE_SIZE:-4096}
+  AVRO_SCHEMA_DIR: /schemas/avro
+  NOTICE_EXPORT_BUCKET: ${NOTICE_EXPORT_BUCKET:-milk-schedule-notices}
+  NOTICE_EXPORT_PUBLIC_ENDPOINT: ${NOTICE_EXPORT_PUBLIC_ENDPOINT:-http://localhost:9000}
+  HANAMI_ENV: production
+  RACK_ENV: production
+  HOME: /tmp
+  BUNDLE_USER_HOME: /tmp/bundle
+  TMPDIR: /tmp
+
+services:
+  scheduler:
+    labels:
+      by.bsut.recovery: unhealthy
+    image: ${SCHEDULER_IMAGE:-${IMAGE_NAMESPACE:-xjensu}/table-scheduler:${IMAGE_TAG:?Set IMAGE_TAG in .env.local}}
+    container_name: milk_schedule_scheduler
+    user: 10001:10001
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    environment:
+      NOTICE_EXPORT_PUBLIC_ENDPOINT: ${NOTICE_EXPORT_PUBLIC_ENDPOINT:-http://${LAN_BIND_IP:?Run preflight}:9000}
+      TRUSTED_PROXIES: ${INGRESS_IP:?Run preflight}/32
+      WORKER_HEARTBEAT_MAX_AGE: ${WORKER_HEARTBEAT_MAX_AGE:-1200}
+      DISCOVERY_ENABLED: '0'
+      SCHEDULE_PROGRESS_API_URL: http://api_geteway:2300/admin/internal/schedule_generation_runs
+    networks:
+    - discovery
+    expose:
+    - '8100'
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -c
+      - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=2)
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    restart: unless-stopped
+    logging: *id001
+    cpus: 1.0
+    mem_limit: 2g
+  schedule_web:
+    labels:
+      by.bsut.recovery: unhealthy
+    image: ${WEB_IMAGE:-${IMAGE_NAMESPACE:-xjensu}/table-bsut-by:${IMAGE_TAG:?Set IMAGE_TAG in .env.local}}
+    user: 65532:65532
+    read_only: true
+    tmpfs:
+    - /tmp:rw,nosuid,size=${WEB_TMPFS_SIZE:-512m}
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    environment:
+      RAILS_ENV: production
+      HOME: /tmp
+      BUNDLE_USER_HOME: /tmp/bundle
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?Set SECRET_KEY_BASE in .env.local}
+      REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env.local}
+      API_GETEWAY_URL: ${API_GETEWAY_URL:-http://api_geteway:2300}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+      UPSTREAM_TIMEOUT_CONNECT: ${UPSTREAM_TIMEOUT_CONNECT:-1.0}
+      UPSTREAM_TIMEOUT_READ: ${UPSTREAM_TIMEOUT_READ:-3.0}
+      UPSTREAM_TIMEOUT_TOTAL: ${UPSTREAM_TIMEOUT_TOTAL:-5.0}
+      BREAKER_THRESHOLD: ${BREAKER_THRESHOLD:-5}
+      BREAKER_WINDOW: ${BREAKER_WINDOW:-30}
+      BREAKER_COOLDOWN: ${BREAKER_COOLDOWN:-15}
+      CACHE_FRESH_TTL: ${CACHE_FRESH_TTL:-60}
+      CACHE_STALE_TTL: ${CACHE_STALE_TTL:-86400}
+      RATE_LIMIT_GENERAL: ${RATE_LIMIT_GENERAL:-300}
+      RATE_LIMIT_LOGIN: ${RATE_LIMIT_LOGIN:-10}
+      REDIS_POOL_SIZE: ${REDIS_POOL_SIZE:-16}
+      ASSUME_SSL: ${ASSUME_SSL:-false}
+      FORCE_SSL: ${FORCE_SSL:-false}
+      OBSERVABILITY_GRAFANA_URL: ${OBSERVABILITY_GRAFANA_URL:-}
+      OBSERVABILITY_PROMETHEUS_URL: ${OBSERVABILITY_PROMETHEUS_URL:-}
+      OBSERVABILITY_LOKI_URL: ${OBSERVABILITY_LOKI_URL:-}
+      # No API JWT, database or object-storage credentials are passed to Rails.
+      NOTICE_EXPORT_PUBLIC_ENDPOINT: ${NOTICE_EXPORT_PUBLIC_ENDPOINT:-http://${LAN_BIND_IP:?Run preflight}:9000}
+      TRUSTED_PROXIES: ${INGRESS_IP:?Run preflight}/32
+      WORKER_HEARTBEAT_MAX_AGE: ${WORKER_HEARTBEAT_MAX_AGE:-1200}
+      DISCOVERY_ENABLED: '0'
+    depends_on:
+      api_geteway:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - curl
+      - -fsS
+      - --max-time
+      - '5'
+      - http://127.0.0.1:3000/readyz
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 20s
+      start_interval: 2s
+    restart: unless-stopped
+    logging: *id001
+    networks:
+    - discovery
+    deploy:
+      # One replica by default; an existing explicit WEB_REPLICAS remains authoritative.
+      replicas: ${WEB_REPLICAS:-1}
+  api_geteway:
+    labels:
+      by.bsut.recovery: unhealthy
+    image: ${API_IMAGE:-${IMAGE_NAMESPACE:-xjensu}/table-api:${IMAGE_TAG:?Set IMAGE_TAG in .env.local}}
+    container_name: api_geteway
+    user: 65532:65532
+    read_only: true
+    tmpfs:
+    - /tmp:rw,nosuid,size=${API_TMPFS_SIZE:-1g}
+    - /app/tmp:rw,nosuid,size=64m,uid=65532,gid=65532,mode=0700
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    networks:
+    - discovery
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.local}
+      REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env.local}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.local}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY in .env.local}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY in .env.local}
+      MINIO_REGION: ${MINIO_REGION:-ap-southeast-2}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_BUCKET: ${MINIO_BUCKET:-uploads}
+      S3_BUCKET: ${S3_BUCKET:-uploads}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      MEDIA_QUARANTINE_BUCKET: ${MEDIA_QUARANTINE_BUCKET:-media-quarantine}
+      MEDIA_CLEAN_BUCKET: ${MEDIA_CLEAN_BUCKET:-media-clean}
+      MEDIA_MAX_FILE_SIZE: ${MEDIA_MAX_FILE_SIZE:-52428800}
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-900}
+      REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-1209600}
+      LAB_SPLIT_THRESHOLD: ${LAB_SPLIT_THRESHOLD:-18}
+      LAB_ACTIVITY_CODE: ${LAB_ACTIVITY_CODE:-LAB}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
+      WHOIS_ENABLED: ${WHOIS_ENABLED:-true}
+      WHOIS_CACHE_TTL: ${WHOIS_CACHE_TTL:-3600}
+      GHOSTSCRIPT_BIN: ${GHOSTSCRIPT_BIN:-gs}
+      EXIFTOOL_BIN: ${EXIFTOOL_BIN:-exiftool}
+      ACCESS_LOG_QUEUE_SIZE: ${ACCESS_LOG_QUEUE_SIZE:-4096}
+      AVRO_SCHEMA_DIR: /schemas/avro
+      NOTICE_EXPORT_PUBLIC_ENDPOINT: ${NOTICE_EXPORT_PUBLIC_ENDPOINT:-http://${LAN_BIND_IP:?Run preflight}:9000}
+      TRUSTED_PROXIES: ${INGRESS_IP:?Run preflight}/32
+      WORKER_HEARTBEAT_MAX_AGE: ${WORKER_HEARTBEAT_MAX_AGE:-1200}
+      HANAMI_ENV: production
+      RACK_ENV: production
+      HOME: /tmp
+      BUNDLE_USER_HOME: /tmp/bundle
+      ACCESS_LOG_PATH: /dev/stdout
+      DISCOVERY_ENABLED: '0'
+      POSTGRES_HOST: db
+      POSTGRES_PORT: '5432'
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
+      SCHEDULER_URL: http://scheduler:8100
+      CLAMAV_MAX_SIGNATURE_AGE_SECONDS: ${CLAMAV_MAX_SIGNATURE_AGE_SECONDS:-259200}
+    volumes:
+    - clamav-data:/var/lib/clamav:ro
+    - ./schemas:/schemas:ro
+    - ./deploy/antivirus/check-signatures.sh:/opt/antivirus/check-signatures.sh:ro
+    logging: *id001
+    healthcheck:
+      test:
+      - CMD
+      - curl
+      - -fsS
+      - http://127.0.0.1:2300/readyz
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 2s
+    depends_on:
+      clamav_signatures:
+        condition: service_started
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio_init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+  ops_console:
+    labels:
+      by.bsut.recovery: unhealthy
+    image: ${API_IMAGE:-${IMAGE_NAMESPACE:-xjensu}/table-api:${IMAGE_TAG:?Set IMAGE_TAG in .env.local}}
+    command:
+    - ruby
+    - bin/local_ops_console
+    env_file:
+    - ./deploy/ops/.env.local
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.local}
+      REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env.local}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.local}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:?Set SEED_ADMIN_EMAIL in .env.local}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?Set SEED_ADMIN_PASSWORD in .env.local}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY in .env.local}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY in .env.local}
+      MINIO_REGION: ${MINIO_REGION:-ap-southeast-2}
+      S3_BUCKET: ${S3_BUCKET:-uploads}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      HANAMI_ENV: production
+      RACK_ENV: production
+      HOME: /tmp
+      BUNDLE_USER_HOME: /tmp/bundle
+      TMPDIR: /tmp
+      OPS_CONSOLE_HOST: 0.0.0.0
+      OPS_CONSOLE_PORT: '8090'
+      NOTICE_EXPORT_PUBLIC_ENDPOINT: ${NOTICE_EXPORT_PUBLIC_ENDPOINT:-http://${LAN_BIND_IP:?Run preflight}:9000}
+      TRUSTED_PROXIES: ${INGRESS_IP:?Run preflight}/32
+      WORKER_HEARTBEAT_MAX_AGE: ${WORKER_HEARTBEAT_MAX_AGE:-1200}
+      DISCOVERY_ENABLED: '0'
+      POSTGRES_HOST: db
+      POSTGRES_PORT: '5432'
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
+      SCHEDULER_URL: http://scheduler:8100
+    user: 65532:65532
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 512m
+    expose:
+    - '8090'
+    networks:
+    - discovery
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *id001
+    healthcheck:
+      test:
+      - CMD
+      - ruby
+      - -rsocket
+      - -e
+      - TCPSocket.new('127.0.0.1', 8090).close
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
+    profiles:
+    - operations
+  outbox_relay:
+    labels:
+      by.bsut.recovery: unhealthy
+    image: ${API_IMAGE:-${IMAGE_NAMESPACE:-xjensu}/table-api:${IMAGE_TAG:?Set IMAGE_TAG in .env.local}}
+    container_name: outbox_relay
+    user: 65532:65532
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=256m,uid=65532,gid=65532,mode=1777
+    - /app/tmp:rw,nosuid,size=64m,uid=65532,gid=65532,mode=0700
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    environment:
+      <<: *api-worker-environment
+      HOME: /tmp
+      BUNDLE_USER_HOME: /tmp/bundle
+      TMPDIR: /tmp
+      ACCESS_LOG_PATH: /dev/stdout
+      AVRO_SCHEMA_DIR: /schemas/avro
+      NOTICE_EXPORT_PUBLIC_ENDPOINT: ${NOTICE_EXPORT_PUBLIC_ENDPOINT:-http://${LAN_BIND_IP:?Run preflight}:9000}
+      OUTBOX_STREAM_KEY: schedule:event_outbox
+      OUTBOX_STREAM_MAXLEN: '100000'
+      TRUSTED_PROXIES: ${INGRESS_IP:?Run preflight}/32
+      WORKER_HEARTBEAT_MAX_AGE: ${WORKER_HEARTBEAT_MAX_AGE:-1200}
+      HANAMI_ENV: production
+      RACK_ENV: production
+      DISCOVERY_ENABLED: '0'
+      POSTGRES_HOST: db
+      POSTGRES_PORT: '5432'
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
+      SCHEDULER_URL: http://scheduler:8100
+    volumes:
+    - ./schemas:/schemas:ro
+    logging: *id001
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    command:
+    - bundle
+    - exec
+    - ruby
+    - bin/outbox_relay
+    networks:
+    - discovery
+    healthcheck:
+      test:
+      - CMD
+      - ruby
+      - -e
+      - 'exit(File.file?("/tmp/milk-worker-heartbeat") && Time.now - File.mtime("/tmp/milk-worker-heartbeat") < Integer(ENV.fetch("WORKER_HEARTBEAT_MAX_AGE", "1200")) ? 0 : 1)'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  media_sanitizer:
+    labels:
+      by.bsut.recovery: unhealthy
+    image: ${API_IMAGE:-${IMAGE_NAMESPACE:-xjensu}/table-api:${IMAGE_TAG:?Set IMAGE_TAG in .env.local}}
+    container_name: media_sanitizer
+    user: 65532:65532
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=512m,uid=65532,gid=65532,mode=1777
+    - /app/tmp:rw,nosuid,size=64m,uid=65532,gid=65532,mode=0700
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    environment:
+      <<: *api-worker-environment
+      HOME: /tmp
+      BUNDLE_USER_HOME: /tmp/bundle
+      TMPDIR: /tmp
+      ACCESS_LOG_PATH: /dev/stdout
+      AVRO_SCHEMA_DIR: /schemas/avro
+      MEDIA_REQUIRE_VIRUS_SCAN: 'true'
+      MEDIA_SANITIZE_TIMEOUT: '30'
+      MEDIA_SANITIZER_POLL_INTERVAL: '5'
+      MEDIA_SANITIZER_BATCH_SIZE: '10'
+      MEDIA_SANITIZER_CONCURRENCY: '3'
+      MEDIA_SANITIZER_SCAN_TIMEOUT: '300'
+      MEDIA_SANITIZER_MAX_ATTEMPTS: '5'
+      MEDIA_IMAGE_MAX_PIXELS: '100000000'
+      NOTICE_EXPORT_PUBLIC_ENDPOINT: ${NOTICE_EXPORT_PUBLIC_ENDPOINT:-http://${LAN_BIND_IP:?Run preflight}:9000}
+      TRUSTED_PROXIES: ${INGRESS_IP:?Run preflight}/32
+      WORKER_HEARTBEAT_MAX_AGE: ${WORKER_HEARTBEAT_MAX_AGE:-1200}
+      HANAMI_ENV: production
+      RACK_ENV: production
+      DISCOVERY_ENABLED: '0'
+      POSTGRES_HOST: db
+      POSTGRES_PORT: '5432'
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
+      SCHEDULER_URL: http://scheduler:8100
+      CLAMAV_MAX_SIGNATURE_AGE_SECONDS: ${CLAMAV_MAX_SIGNATURE_AGE_SECONDS:-259200}
+    volumes:
+    - clamav-data:/var/lib/clamav:ro
+    - ./schemas:/schemas:ro
+    - ./deploy/antivirus/check-signatures.sh:/opt/antivirus/check-signatures.sh:ro
+    logging: *id001
+    depends_on:
+      clamav_signatures:
+        condition: service_started
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    command:
+    - bundle
+    - exec
+    - ruby
+    - bin/media_sanitizer
+    networks:
+    - discovery
+    healthcheck:
+      test:
+      - CMD
+      - ruby
+      - -e
+      - 'exit(File.file?("/tmp/milk-worker-heartbeat") && Time.now - File.mtime("/tmp/milk-worker-heartbeat") < Integer(ENV.fetch("WORKER_HEARTBEAT_MAX_AGE", "1200")) ? 0 : 1)'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  notice_export_worker:
+    labels:
+      by.bsut.recovery: unhealthy
+    image: ${API_IMAGE:-${IMAGE_NAMESPACE:-xjensu}/table-api:${IMAGE_TAG:?Set IMAGE_TAG in .env.local}}
+    container_name: notice_export_worker
+    user: 65532:65532
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=512m,uid=65532,gid=65532,mode=1777
+    - /app/tmp:rw,nosuid,size=64m,uid=65532,gid=65532,mode=0700
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    environment:
+      <<: *api-worker-environment
+      HOME: /tmp
+      BUNDLE_USER_HOME: /tmp/bundle
+      TMPDIR: /tmp
+      ACCESS_LOG_PATH: /dev/stdout
+      AVRO_SCHEMA_DIR: /schemas/avro
+      NOTICE_EXPORT_PUBLIC_ENDPOINT: ${NOTICE_EXPORT_PUBLIC_ENDPOINT:-http://${LAN_BIND_IP:?Run preflight}:9000}
+      TRUSTED_PROXIES: ${INGRESS_IP:?Run preflight}/32
+      WORKER_HEARTBEAT_MAX_AGE: ${WORKER_HEARTBEAT_MAX_AGE:-1200}
+      HANAMI_ENV: production
+      RACK_ENV: production
+      DISCOVERY_ENABLED: '0'
+      POSTGRES_HOST: db
+      POSTGRES_PORT: '5432'
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
+      SCHEDULER_URL: http://scheduler:8100
+    volumes:
+    - ./schemas:/schemas:ro
+    logging: *id001
+    depends_on:
+      api_geteway:
+        condition: service_healthy
+      minio_init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    command:
+    - bundle
+    - exec
+    - ruby
+    - bin/notice_export_worker
+    networks:
+    - discovery
+    healthcheck:
+      test:
+      - CMD
+      - ruby
+      - -e
+      - 'exit(File.file?("/tmp/milk-worker-heartbeat") && Time.now - File.mtime("/tmp/milk-worker-heartbeat") < Integer(ENV.fetch("WORKER_HEARTBEAT_MAX_AGE", "1200")) ? 0 : 1)'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  schedule_generation_worker:
+    labels:
+      by.bsut.recovery: unhealthy
+    image: ${API_IMAGE:-${IMAGE_NAMESPACE:-xjensu}/table-api:${IMAGE_TAG:?Set IMAGE_TAG in .env.local}}
+    container_name: schedule_generation_worker
+    user: 65532:65532
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=256m,uid=65532,gid=65532,mode=1777
+    - /app/tmp:rw,nosuid,size=64m,uid=65532,gid=65532,mode=0700
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    environment:
+      <<: *api-worker-environment
+      HOME: /tmp
+      BUNDLE_USER_HOME: /tmp/bundle
+      TMPDIR: /tmp
+      ACCESS_LOG_PATH: /dev/stdout
+      AVRO_SCHEMA_DIR: /schemas/avro
+      SCHEDULE_GENERATION_WORKER: '1'
+      SCHEDULE_GENERATION_POLL_INTERVAL: '3'
+      SCHEDULE_GENERATION_BATCH_SIZE: '1'
+      NOTICE_EXPORT_PUBLIC_ENDPOINT: ${NOTICE_EXPORT_PUBLIC_ENDPOINT:-http://${LAN_BIND_IP:?Run preflight}:9000}
+      TRUSTED_PROXIES: ${INGRESS_IP:?Run preflight}/32
+      WORKER_HEARTBEAT_MAX_AGE: ${WORKER_HEARTBEAT_MAX_AGE:-1200}
+      HANAMI_ENV: production
+      RACK_ENV: production
+      DISCOVERY_ENABLED: '0'
+      POSTGRES_HOST: db
+      POSTGRES_PORT: '5432'
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
+      SCHEDULER_URL: http://scheduler:8100
+    networks:
+    - discovery
+    volumes:
+    - ./schemas:/schemas:ro
+    logging: *id001
+    depends_on:
+      api_geteway:
+        condition: service_healthy
+      scheduler:
+        condition: service_healthy
+    restart: unless-stopped
+    command:
+    - bundle
+    - exec
+    - ruby
+    - bin/schedule_generation_worker
+    healthcheck:
+      test:
+      - CMD
+      - ruby
+      - -e
+      - 'exit(File.file?("/tmp/milk-worker-heartbeat") && Time.now - File.mtime("/tmp/milk-worker-heartbeat") < Integer(ENV.fetch("WORKER_HEARTBEAT_MAX_AGE", "1200")) ? 0 : 1)'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  clamav_signatures:
+    image: ${CLAMAV_IMAGE:-clamav/clamav@sha256:ebec5bc138401b36ae987caa1a3fa3c3b2a21ed3d51f0bfa5852825e663e67b0}
+    user: clamav:clamav
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m,mode=1777
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    entrypoint:
+    - sh
+    - /opt/antivirus/update-signatures.sh
+    volumes:
+    - clamav-data:/signatures
+    - ./deploy/antivirus/update-signatures.sh:/opt/antivirus/update-signatures.sh:ro
+    - ./deploy/antivirus/check-signatures.sh:/opt/antivirus/check-signatures.sh:ro
+    environment:
+      CLAMAV_MAX_SIGNATURE_AGE_SECONDS: ${CLAMAV_MAX_SIGNATURE_AGE_SECONDS:-259200}
+      CLAMAV_SEED_IMAGE: ${CLAMAV_SEED_IMAGE:-clamav/clamav:1.5}
+      CLAMAV_DATABASE_MIRROR: ${CLAMAV_DATABASE_MIRROR:-https://packages.microsoft.com/clamav}
+    networks:
+    - edge
+    restart: unless-stopped
+    healthcheck:
+      test:
+      - CMD
+      - sh
+      - /opt/antivirus/check-signatures.sh
+      interval: 60s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+      start_interval: 2s
+  excel_processor:
+    labels:
+      by.bsut.recovery: unhealthy
+    image: ${EXCEL_IMAGE:-${IMAGE_NAMESPACE:-xjensu}/excel-processor:${IMAGE_TAG:?Set IMAGE_TAG in .env.local}}
+    container_name: excel_processor
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=512m,uid=1000,gid=1000,mode=0700
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.local}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.local}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY in .env.local}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY in .env.local}
+      MINIO_BUCKET: ${MINIO_BUCKET:-uploads}
+      MINIO_SECURE: 'false'
+      EXCEL_MAX_FILE_SIZE: ${MEDIA_MAX_FILE_SIZE:-52428800}
+      EXCEL_MAX_DECOMPRESSED_BYTES: ${EXCEL_MAX_DECOMPRESSED_BYTES:-209715200}
+      AVRO_SCHEMA_DIR: /schemas/avro
+      NOTICE_EXPORT_PUBLIC_ENDPOINT: ${NOTICE_EXPORT_PUBLIC_ENDPOINT:-http://${LAN_BIND_IP:?Run preflight}:9000}
+      TRUSTED_PROXIES: ${INGRESS_IP:?Run preflight}/32
+      WORKER_HEARTBEAT_MAX_AGE: ${WORKER_HEARTBEAT_MAX_AGE:-1200}
+      DISCOVERY_ENABLED: '0'
+      HOME: /tmp
+      TMPDIR: /tmp
+      POSTGRES_HOST: db
+      POSTGRES_PORT: '5432'
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
+      SCHEDULER_URL: http://scheduler:8100
+    volumes:
+    - ./schemas:/schemas:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    logging: *id001
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: ${EXCEL_PROCESSOR_MEMORY_LIMIT:-1G}
+    command:
+    - sh
+    - -c
+    - python migrations/apply_migrations.py && gunicorn --config gunicorn.conf.py run:app
+    networks:
+    - discovery
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  db:
+    labels:
+      by.bsut.recovery: unhealthy
+    image: ${POSTGRES_IMAGE:-pgrouting/pgrouting:15-3.5-develop}
+    restart: unless-stopped
+    container_name: postgres
+    user: "999:999"
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+    - /var/run/postgresql:rw,noexec,nosuid,size=16m,uid=999,gid=999,mode=3777
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env.local}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env.local}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.local}
+    volumes:
+    - postgres-data:/var/lib/postgresql/data
+    networks:
+    - discovery
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+      start_interval: 2s
+  redis:
+    labels:
+      by.bsut.recovery: unhealthy
+    image: ${REDIS_IMAGE:-redis:7-alpine}
+    container_name: redis
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    volumes:
+    - ./storage/redis_data:/data
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.local}
+    command:
+    - sh
+    - -c
+    - redis-server --protected-mode yes --requirepass "$$REDIS_PASSWORD" --appendonly yes --appendfsync everysec
+    networks:
+    - discovery
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  minio:
+    labels:
+      by.bsut.recovery: unhealthy
+    image: ${MINIO_IMAGE:-pgsty/silo@sha256:a72e17773bdeb151999f9bf9d3bd842fb03850a577b730ab8c63343bb1f468fd}
+    restart: unless-stopped
+    container_name: hanami_minio
+    # Silo's existing named data volume is root-owned. Retain its working UID,
+    # but keep its writable surface to /data and a bounded /tmp.
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=128m,mode=1777
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    environment:
+      # Storage receives only the credentials used by the object store.
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env.local}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env.local}
+      # Clear image-baked *_FILE fallback placeholders unless the secret overlay is active.
+      MINIO_ROOT_USER_FILE: ""
+      MINIO_ROOT_PASSWORD_FILE: ""
+      MINIO_ACCESS_KEY_FILE: ""
+      MINIO_SECRET_KEY_FILE: ""
+      MINIO_KMS_SECRET_KEY_FILE: ""
+      MINIO_CONFIG_ENV_FILE: ""
+    command: server /data --console-address ":9001"
+    volumes:
+    - minio-data:/data
+    healthcheck:
+      test:
+      - CMD
+      - /usr/bin/silo
+      - healthcheck
+      - ready
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+      start_interval: 2s
+    networks:
+    - discovery
+    - s3_ingress
+    ports:
+    - ${LAN_BIND_IP:?Run preflight}:9000:9000
+  minio_init:
+    image: ${MINIO_INIT_IMAGE:-${IMAGE_NAMESPACE:-xjensu}/table-minio-init:${IMAGE_TAG:?Set IMAGE_TAG in .env.local}}
+    container_name: minio_init
+    user: 65532:65532
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=16m,uid=65532,gid=65532
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint:
+    - python3
+    - /opt/discovery/python/minio_init.py
+    restart: 'no'
+    networks:
+    - discovery
+    environment:
+      DISCOVERY_ENABLED: '0'
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY in .env.local}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY in .env.local}
+      MINIO_BUCKET: ${MINIO_BUCKET:-excel-files}
+      MEDIA_QUARANTINE_BUCKET: ${MEDIA_QUARANTINE_BUCKET:-media-quarantine}
+      MEDIA_CLEAN_BUCKET: ${MEDIA_CLEAN_BUCKET:-media-clean}
+      NOTICE_EXPORT_BUCKET: ${NOTICE_EXPORT_BUCKET:-milk-schedule-notices}
+      HOME: /tmp
+      TMPDIR: /dev/shm
+    volumes:
+    - ./deploy/discovery/python/minio_init.py:/opt/discovery/python/minio_init.py:ro
+  nginx:
+    labels:
+      by.bsut.recovery: unhealthy
+    image: ${EDGE_IMAGE:-${IMAGE_NAMESPACE:-xjensu}/table-edge:${IMAGE_TAG:?Set IMAGE_TAG in .env.local}}
+    user: 100:101
+    read_only: true
+    tmpfs:
+    - /run/nginx:rw,noexec,nosuid,size=16m,uid=100,gid=101,mode=0700
+    - /var/cache/nginx:rw,noexec,nosuid,size=128m,uid=100,gid=101,mode=0700
+    - /var/lib/nginx/tmp:rw,noexec,nosuid,size=64m,uid=100,gid=101,mode=0700
+    - /var/lib/nginx/logs:rw,noexec,nosuid,size=8m,uid=100,gid=101,mode=0700
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    ulimits:
+      nofile:
+        soft: 16384
+        hard: 16384
+    ports:
+    - ${HTTP_BIND_IP:-0.0.0.0}:${HTTP_PORT:-80}:8080
+    volumes:
+    - ./deploy/generated/lan.geo:/run/policy/lan.geo:ro
+    - ./deploy/edge/denylist.geo:/etc/nginx/denylist.geo:ro
+    networks:
+      discovery:
+        ipv4_address: ${INGRESS_IP:?Run preflight}
+      edge: {}
+    restart: unless-stopped
+    logging: *id001
+    healthcheck:
+      test: [CMD, wget, -q, -T, '3', -O, /dev/null, 'http://127.0.0.1:8080/_edge/live']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+volumes:
+  clamav-data: {}
+  postgres-data: null
+  minio-data: null
+networks:
+  discovery:
+    internal: true
+    enable_ipv6: false
+    ipam:
+      config:
+      - subnet: ${DISCOVERY_SUBNET:?Run preflight}
+        ip_range: ${DISCOVERY_IP_RANGE:?Run preflight}
+  edge: {}
+  # Dedicated published S3 ingress. Masquerading stays disabled so MinIO can
+  # accept the LAN bind without gaining general outbound network access.
+  s3_ingress:
+    driver: bridge
+    internal: false
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"

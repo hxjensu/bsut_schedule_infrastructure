@@ -1,0 +1,7 @@
+**
+!Dockerfile
+!requirements.txt
+!analyzer.py
+!preference_compiler.py
+!solver.py
+!server.py

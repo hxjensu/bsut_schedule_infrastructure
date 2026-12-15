@@ -1,0 +1,23 @@
+# Workstation-only: build the images before copying this to
+# .excel-upload.compose.yml at the repository root. compose.sh loads that copy
+# after the main configuration, independently of .env.local and generated/.
+# For an intentional upgrade, update or remove the root override explicitly.
+x-excel-upload-api: &excel-upload-api
+  image: xjensu/table-api:2026-10-28-excel-upload-restored
+  pull_policy: never
+
+services:
+  excel_processor:
+    image: xjensu/excel-processor:2026-10-28-subgroup-defaults
+    pull_policy: never
+  schedule_web:
+    image: xjensu/table-bsut-by:2026-10-28-excel-upload-restored
+    pull_policy: never
+  api_geteway: *excel-upload-api
+  # These services share API_IMAGE. Retain the same local image when the
+  # normal deployment pulls images for the rest of the stack.
+  ops_console: *excel-upload-api
+  outbox_relay: *excel-upload-api
+  media_sanitizer: *excel-upload-api
+  notice_export_worker: *excel-upload-api
+  schedule_generation_worker: *excel-upload-api

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "scanner": "Trivy config SARIF",
+  "scanner_version": "0.77.0",
+  "source_commit": "f8e96f1d7ba04911360c855695638551c534caea",
+  "expires": "2027-01-15",
+  "findings": [
+    {
+      "rule_id": "DS-0002",
+      "path": "apps/frontend/Dockerfile",
+      "severity": "HIGH",
+      "count": 1,
+      "rationale": "This tracked Vite Dockerfile belongs to the retired frontend checkout; the active web service is the Rails application in apps/schedule_web. Keep the finding visible while migration/cleanup is verified.",
+      "risk": "If this Dockerfile is used to build an exposed service, its image may run as root and increase impact after a compromise.",
+      "remediation": "Confirm the legacy frontend is unused, then remove the retired checkout or add and verify a non-root runtime user.",
+      "owner": "deployment maintainers"
+    }
+  ]
+}

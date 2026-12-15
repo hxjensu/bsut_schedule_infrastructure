@@ -1,0 +1,38 @@
+{
+  "release": "2026-11-02-full-update-1",
+  "infrastructure_branch": "main",
+  "images": {
+    "xjensu/table-bsut-by:2026-11-02-full-update-1": {
+      "digest": "sha256:a75aced0bfe1babcb2ee49d57d70b7b66a69c3373f78a1a06d14a18f36101a39",
+      "index_digest": "sha256:fe9519b49b9e67ab46e088283e9689fed25e6fc4fbdd63ee590fa84b818e105f",
+      "architecture": "amd64"
+    },
+    "xjensu/table-api:2026-11-02-full-update-1": {
+      "digest": "sha256:5eedd1bae10e58f8b36b1aa08d2b2c0410c2d8de1fd6e673c7245bc7eb15f722",
+      "index_digest": "sha256:231a73e0dc92c45907af22ee1ae6e83ac95198fcbb98277cbbdec75aec7b9e7e",
+      "architecture": "amd64"
+    },
+    "xjensu/excel-processor:2026-11-02-full-update-1": {
+      "digest": "sha256:5afe47ded0546a92ad55bfcae8dc025f77cc5df7958e25ae6fe87fdd34052579",
+      "index_digest": "sha256:d0abe85d2f434d5c5652e5268e41a9f432914449a02e7feb56fbcf9b1910ed03",
+      "architecture": "amd64"
+    }
+  },
+  "unchanged_images": {
+    "edge": "xjensu/table-edge:2026-10-28-1",
+    "minio_init": "xjensu/table-minio-init:2026-10-17-1",
+    "scheduler": "xjensu/table-scheduler:2026-10-12-1"
+  },
+  "source_commits": {
+    "milk_schedule_frontend": "57643bd",
+    "milk_schedule_frontend_main_merge": "246554c",
+    "milk_schedule_api": "54bcb73",
+    "milk_schedule_excel_processor": "7341f80"
+  },
+  "schema_migrations": [],
+  "rollout_order": ["api_geteway", "schedule_web", "api_backed_workers", "excel_processor"],
+  "production_server_deployed": false,
+  "local_deployment_verified": true,
+  "local_project": "milk_schedule_empty_20261028_excel_upload_fix",
+  "database_and_storage_volumes_reset": false
+}

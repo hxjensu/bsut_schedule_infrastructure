@@ -1,0 +1,12 @@
+{
+  "baseline_digest": "sha256:26a99df06a3774ec945a1f83f4d1ecf8be4bda61813fdae0df7b45b2bf5da44c",
+  "baseline_reference": "milk-security-audit-edge:rebuilt-20261215",
+  "captured_on": "2026-12-15",
+  "entries": [],
+  "expires_on": "2027-01-15",
+  "image": "table-edge",
+  "scanner": "Trivy 0.77.0",
+  "schema_version": 1,
+  "source_commit": "e36e3a1e0032d308f953bbb33116d856b756c065",
+  "source_context": "."
+}
