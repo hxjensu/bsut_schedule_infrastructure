@@ -160,6 +160,10 @@ jobs:
           trivy-config: trivy-vex.yaml
       - name: Block new or escalated High/Critical findings
         run: python3 deploy/bin/compare-trivy-baseline.py trivy-image.json --expected-image "${{ matrix.image }}" security/trivy-baselines/${{ matrix.image }}.json
+      - name: Remove Docker image configuration before artifact upload
+        id: sanitize_trivy
+        if: ${{ always() && hashFiles('trivy-image.json') != '' }}
+        run: python3 -c 'import json,pathlib; p=pathlib.Path("trivy-image.json"); d=json.loads(p.read_text()); d.get("Metadata", {}).pop("ImageConfig", None); p.write_text(json.dumps(d, separators=(",", ":")) + "\n")'
       - name: Docker Scout vulnerability inventory
         if: ${{ always() && steps.image_build.outcome == 'success' }}
         continue-on-error: true # PR runners have no production Docker Hub credentials.
@@ -173,7 +177,7 @@ jobs:
           exit-code: false
           sarif-file: scout.sarif
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
+        if: ${{ always() && steps.sanitize_trivy.outcome == 'success' }}
         with:
           name: trivy-${{ matrix.image }}-${{ github.sha }}
           path: |
@@ -270,6 +274,10 @@ jobs:
           trivy-config: trivy-vex.yaml
       - name: Block new or escalated High/Critical findings
         run: python3 deploy/bin/compare-trivy-baseline.py trivy-image.json security/trivy-baselines/${{ matrix.image }}.json
+      - name: Remove Docker image configuration before artifact upload
+        id: sanitize_release_trivy
+        if: ${{ always() && hashFiles('trivy-image.json') != '' }}
+        run: python3 -c 'import json,pathlib; p=pathlib.Path("trivy-image.json"); d=json.loads(p.read_text()); d.get("Metadata", {}).pop("ImageConfig", None); p.write_text(json.dumps(d, separators=(",", ":")) + "\n")'
       - name: Docker Scout critical/high CVE gate
         uses: docker/scout-action@4bbf17a9da65a7b5497361bb407e88cc9548f69c # v1
         with:
@@ -286,7 +294,7 @@ jobs:
           sarif_file: scout.sarif
           category: docker-scout-${{ matrix.image }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
+        if: ${{ always() && steps.sanitize_release_trivy.outcome == 'success' }}
         with:
           name: docker-scout-${{ matrix.image }}
           path: |
