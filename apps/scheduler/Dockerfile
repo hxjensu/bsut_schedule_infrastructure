@@ -6,7 +6,7 @@ COPY requirements.txt ./
 RUN rm -rf /var/lib/apt/lists/* \
     && find /etc/apt -type f \( -name '*.list' -o -name '*.sources' \) -exec sed -i -e 's|http://deb.debian.org/|https://deb.debian.org/|g' -e 's|http://security.debian.org/|https://security.debian.org/|g' {} + \
     && apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update \
-    && apt-get install -y --no-install-recommends --only-upgrade libc6 libc-bin libpam0g libssl3t64 openssl libzstd1 zlib1g \
+    && apt-get install -y --no-install-recommends --only-upgrade libc6 libc-bin libpam0g libssl3t64 openssl libzstd1 zlib1g login.defs passwd \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir --requirement requirements.txt \
     && pip uninstall -y setuptools \
