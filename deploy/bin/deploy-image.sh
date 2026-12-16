@@ -10,9 +10,9 @@ esac
 
 service=${1:-}
 case "$service" in
-  api) image=${API_IMAGE:-} ; expected=xjensu/table-api ; services="api_geteway outbox_relay media_sanitizer notice_export_worker schedule_generation_worker" ;;
-  web) image=${WEB_IMAGE:-} ; expected=xjensu/table-bsut-by ; services="schedule_web" ;;
-  excel) image=${EXCEL_IMAGE:-} ; expected=xjensu/excel-processor ; services="excel_processor" ;;
+  api) image=${API_IMAGE:-} ; expected=hxjensu/bsut-schedule-api ; services="api_geteway outbox_relay media_sanitizer notice_export_worker schedule_generation_worker" ;;
+  web) image=${WEB_IMAGE:-} ; expected=hxjensu/bsut-schedule-frontend ; services="schedule_web" ;;
+  excel) image=${EXCEL_IMAGE:-} ; expected=hxjensu/bsut-schedule-excel-processor ; services="excel_processor" ;;
   *) echo 'Usage: deploy-image.sh api|web|excel' >&2; exit 2 ;;
 esac
 
