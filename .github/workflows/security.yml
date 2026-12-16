@@ -283,14 +283,16 @@ jobs:
 
   deploy-infrastructure:
     needs: build-scan-publish-infrastructure-images
-    if: ${{ always() && github.event_name == 'push' && vars.AUTO_DEPLOY == 'true' && github.ref == 'refs/heads/main' && needs['build-scan-publish-infrastructure-images'].result == 'success' }}
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs['build-scan-publish-infrastructure-images'].result == 'success' }}
     runs-on: ubuntu-24.04
     environment: production
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: ${{ vars.AUTO_DEPLOY == 'true' }}
         with:
           persist-credentials: false
       - name: Deploy infrastructure and scheduler
+        if: ${{ vars.AUTO_DEPLOY == 'true' }}
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
