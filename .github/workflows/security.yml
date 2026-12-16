@@ -168,6 +168,8 @@ jobs:
           command: cves
           image: local://milk-ci/${{ matrix.image }}:${{ github.sha }}
           only-severities: critical,high
+          vex-location: ${{ runner.temp }}/milk-schedule-vex
+          vex-author: Milk Schedule security review
           exit-code: false
           sarif-file: scout.sarif
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -177,6 +179,7 @@ jobs:
           path: |
             trivy-image.json
             scout.sarif
+            ${{ runner.temp }}/milk-schedule-vex/*.vex.json
           if-no-files-found: ignore
 
   required-checks:
