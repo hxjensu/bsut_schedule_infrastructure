@@ -20,7 +20,7 @@
 
 Все девять Docker Hub репозиториев существуют; шесть инфраструктурных созданы 17 декабря. Это не подтверждает наличие образов. Приложения собираются из четырёх независимых GitHub-репозиториев, поэтому их SHA различаются. Infrastructure workflow использует `sha-<SHA infrastructure commit>` для своих шести образов; остальные workflow используют SHA своего репозитория. Запишите registry digest каждого проверенного образа.
 
-Последние проверенные PR heads: infrastructure `841fd596a73bcb785356125548b21e8edf8629b9`, API `d3ebdec10a72fb2404b7a4a0cc69eb4123af67c9`, frontend `71aae27aa17f3a5462608ebf9d07570e1427d27f`, Excel `cdacafdae2e81beca31144fc19fb9e855e53e165`. Их PR Actions runs завершились успешно. Это SHA исходного кода PR, а не опубликованные release tags. Перед выпуском повторно проверьте актуальный head SHA, проверки, принятые риски и образы в registry.
+Последние проверенные PR heads: infrastructure `a220fd1bd1cf94ff67ac722703fa63932c9c0d1b`, API `d3ebdec10a72fb2404b7a4a0cc69eb4123af67c9`, frontend `71aae27aa17f3a5462608ebf9d07570e1427d27f`, Excel `cdacafdae2e81beca31144fc19fb9e855e53e165`. Их PR Required checks завершились успешно. Это SHA исходного кода PR, а не опубликованные release tags. Перед выпуском повторно проверьте актуальный head SHA, проверки, принятые риски и образы в registry.
 
 ## GitHub и Docker Scout
 

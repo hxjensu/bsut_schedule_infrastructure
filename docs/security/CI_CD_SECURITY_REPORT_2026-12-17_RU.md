@@ -93,3 +93,20 @@
 YAML для всех четырёх workflow разобран PyYAML, `git diff --check` прошёл в каждой рабочей копии. Локальный `actionlint` не установлен, поэтому эту локальную проверку не заявляем. После push запущены новые PR workflow: Infrastructure run `50181297938`, API `50181295476`, Frontend `50181295963`, Excel `50181299940`. Все четыре завершились с `success`. В каждой PR image job шаг defer завершился успешно; release/publish/deploy jobs пропущены в соответствии с PR event. Это подтверждает pipeline на PR heads, но не Scout authentication на release job.
 
 Эти PR изменения не публикуют images и не выполняют production deploy. PR остаются открытыми. Проверка доверенного release job с новыми credentials ещё не произведена. Если Scout и Docker Hub credentials отработают на `main`, release может перейти к публикации, а при `AUTO_DEPLOY=true` — к SSH deploy; владелец сообщил, что эта переменная включена для API и Frontend. Перед слиянием проверьте backup/restore PostgreSQL и MinIO, deploy SSH settings и актуальные workflow. Отзыв старого PAT и замену нового владелец подтвердил; значение и работоспособность секрета здесь не раскрывались и самостоятельно не проверялись.
+
+### Итог обновления PR и документации
+
+Все четыре PR остались открыты. Актуальные головы и последние проверенные Required checks:
+
+| Репозиторий / PR | Текущий head SHA | Actions run | Required checks |
+| --- | --- | --- | --- |
+| Infrastructure #11 | `a220fd1bd1cf94ff67ac722703fa63932c9c0d1b` | [50182641658](https://github.com/hxjensu/bsut_schedule_infrastructure/actions/runs/50182641658) | success |
+| API #12 | `d3ebdec10a72fb2404b7a4a0cc69eb4123af67c9` | [50181295476](https://github.com/hxjensu/bsut_schedule_api/actions/runs/50181295476) | success |
+| Frontend #19 | `71aae27aa17f3a5462608ebf9d07570e1427d27f` | [50181295963](https://github.com/hxjensu/bsut_schedule_frontend/actions/runs/50181295963) | success |
+| Excel #9 | `cdacafdae2e81beca31144fc19fb9e855e53e165` | [50181299940](https://github.com/hxjensu/bsut_schedule_excel_processor/actions/runs/50181299940) | success |
+
+В Infrastructure `Required checks` также прошли все шесть image jobs, container configuration и Python static analysis; Sonar был skipped. Во всех PR Scout defer step прошёл, а publish/deploy jobs были skipped по типу события `pull_request`. Поэтому GitHub подтвердил PR CI и Trivy gates, но не Scout scan release image, Docker Hub push, новую авторизацию PAT или работу SSH deploy.
+
+Отдельный Infrastructure commit `a220fd1bd1cf94ff67ac722703fa63932c9c0d1b` добавил русский deployment guide, пошаговый гайд дальнейших действий, этот отчёт, контрольный отчёт и руководство переноса secrets в PR #11. Локально YAML проверен PyYAML, изменённые workflows прошли `git diff --check`, Markdown-ссылки в перенесённых документах проверены. `actionlint` локально отсутствует; его успешный запуск для текущих SHA не заявляется. В GitHub Actions проверка Gitleaks по добавленным документам прошла как часть Infrastructure run.
+
+Слияние не выполнялось; Docker Hub images не опубликованы; production не развёрнут. Поскольку владелец сообщил `AUTO_DEPLOY=true` для API и Frontend, слияние соответствующих PR после успешных release checks может привести к деплою. До такого слияния остаются обязательными безопасная проверка backups и их восстановления, SSH deploy settings, compatibility миграций и плана отката.
