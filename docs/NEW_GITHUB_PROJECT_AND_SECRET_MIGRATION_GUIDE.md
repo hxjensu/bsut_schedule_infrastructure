@@ -56,8 +56,6 @@ done
 | `CODE_SCANNING_ENABLED` | `true`, только если Code Scanning доступен и включён; иначе не задавать |
 | `SONAR_HOST_URL` | URL SonarQube, если он настроен; иначе не задавать |
 
-`CODE_SCANNING_ENABLED` и `SONAR_HOST_URL` задавайте как **repository Variables**: задания сканирования не используют Environment `production`, поэтому Environment Variables им не видны. `SONAR_TOKEN` для этих заданий храните как repository Secret. `AUTO_DEPLOY` можно задать как Variable в Environment `production`: публикация образов будет идти после успешного CI, а шаг деплоя останется пропущен, пока значение не станет `true`.
-
 Создайте Environment Secrets только в репозиториях, чьи workflow их используют:
 
 | Secret | Назначение |
@@ -70,19 +68,6 @@ done
 | `SONAR_TOKEN` | токен SonarQube, только если задан `SONAR_HOST_URL` |
 
 Docker Hub — отдельная система: имя GitHub `hxjensu` не определяет имя Docker Hub. Укажите существующий namespace, где будут публиковаться образы, и согласуйте его с Compose-файлами, workflow, скриптами деплоя и манифестами релизов. Создайте Docker Hub access token вместо пароля аккаунта; используйте [минимальные права токена](https://docs.docker.com/security/access-tokens/).
-
-Для новых workflow заданы такие образы:
-
-| Назначение | Docker Hub image |
-| --- | --- |
-| Rails web | `hxjensu/bsut-schedule-frontend` |
-| API | `hxjensu/bsut-schedule-api` |
-| Excel worker | `hxjensu/bsut-schedule-excel-processor` |
-| Инфраструктурные компоненты | `hxjensu/table-*` |
-
-Теги приложений и компонентов неизменяемые: `sha-<Git commit>`. Первый успешный push в `main` соберёт и опубликует образы, но не запустит production deploy, пока `AUTO_DEPLOY=false`.
-
-**Ротация Docker Hub token:** токен был вставлен в переписку и теперь считается раскрытым. Отзовите его в Docker Hub, выпустите новый с правами push только к нужным репозиториям и замените Environment Secret `DOCKERHUB_TOKEN` во всех четырёх GitHub-репозиториях. Значение токена не вставляйте в файлы, команды с аргументами или переписку. Если Docker CLI использовал этот токен локально, выполните `docker logout`, затем войдите с новым токеном через безопасный ввод.
 
 SSH-доверие настраивается двумя независимыми ключами:
 
@@ -161,8 +146,6 @@ python3 deploy/bin/compose-security-summary.py --check-runtime
 6. Ручной деплой из предыдущего раздела проверен, сервисы готовы, логи чисты от ошибок.
 
 Только после успешной проверки поставьте `AUTO_DEPLOY=true` в тех репозиториях, которым разрешён деплой в production. Изменение одного сервиса запускает его workflow; парный релиз инфраструктуры, API и веба может требовать согласованного порядка выкладки.
-
-Для branch protection сначала дождитесь успешного PR workflow в каждом репозитории. Затем в **Settings → Rules → Rulesets** выберите появившийся обязательный status check **Required checks**. Это агрегирующий job: он завершится успехом только после успешных тестов, SAST и image gates (Sonar считается необязательным, если он не настроен). Не выбирайте динамические matrix-job имена для Trivy.
 
 ## 6. Повседневная работа с новыми репозиториями
 
