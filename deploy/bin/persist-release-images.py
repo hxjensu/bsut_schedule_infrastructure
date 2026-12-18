@@ -79,8 +79,9 @@ def persist(path, values):
     try:
         with os.fdopen(fd, 'w', encoding='utf-8', newline='') as stream:
             os.fchmod(stream.fileno(), stat.S_IMODE(info.st_mode))
-            if os.fstat(stream.fileno()).st_gid != info.st_gid:
-                os.fchown(stream.fileno(), -1, info.st_gid)
+            temp_info = os.fstat(stream.fileno())
+            if (temp_info.st_uid, temp_info.st_gid) != (info.st_uid, info.st_gid):
+                os.fchown(stream.fileno(), info.st_uid, info.st_gid)
             stream.writelines(result)
             stream.flush()
             os.fsync(stream.fileno())
