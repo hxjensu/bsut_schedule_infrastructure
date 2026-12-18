@@ -6,7 +6,17 @@ case "${MILK_REQUIRE_FILE_SECRETS:-1}" in
   0) python3 deploy/bin/check-private-config.py ;;
   *) echo 'MILK_REQUIRE_FILE_SECRETS must be 0 or 1' >&2; exit 2 ;;
 esac
-python3 deploy/bin/prepare-discovery.py
+if [ -f deploy/generated/compose.env ] && grep -qx 'MILK_FILE_SECRETS=1' deploy/generated/compose.env; then
+  # The generated directory is root-owned in file-secret mode. Regenerating it
+  # would change its permissions and erase the file-secret marker and paths.
+  [ -f deploy/generated/lan.geo ] && [ -f deploy/generated/network.json ] || {
+    echo 'Generated network configuration is missing; restore it before deploying.' >&2
+    exit 1
+  }
+  echo 'Using existing generated network configuration in file-secret mode.'
+else
+  python3 deploy/bin/prepare-discovery.py
+fi
 lock_file=deploy/.deploy.lock
 if [ ! -e "$lock_file" ]; then
   (umask 022; : > "$lock_file")
@@ -63,4 +73,5 @@ if ! deploy/bin/compose.sh exec -T clamav_signatures \
   echo 'WARNING: antivirus signatures unavailable/stale; scanning flows must fail closed.' >&2
 fi
 python3 deploy/bin/compose-security-summary.py --check-runtime
+python3 deploy/bin/persist-release-images.py infrastructure
 deploy/bin/compose.sh ps

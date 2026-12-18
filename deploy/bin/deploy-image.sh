@@ -38,7 +38,9 @@ deploy/bin/compose.sh pull $services
 if [ "$service" = api ]; then
   # Snapshot PostgreSQL before running migrations. The archive is private and
   # verified before it is eligible for retention cleanup.
-  backup_dir=${DEPLOY_BACKUP_DIR:-deploy/generated/backups}
+  # deploy/generated is root-owned and non-writable in file-secret mode.
+  backup_dir=${DEPLOY_BACKUP_DIR:-backups/automatic}
+  umask 077
   mkdir -p "$backup_dir"
   chmod 700 "$backup_dir"
   backup_file=$(mktemp "$backup_dir/postgres-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX.dump")
@@ -83,4 +85,5 @@ case "$service" in
   excel) deploy/bin/compose.sh exec -T excel_processor python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=5)" ;;
 esac
 python3 deploy/bin/compose-security-summary.py --check-runtime
+python3 deploy/bin/persist-release-images.py "$service"
 echo "Deployment completed: $service $image"
