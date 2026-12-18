@@ -162,7 +162,11 @@ def validate_secret_compose_config(config):
             for name in expected
             if name in SECRET_ENV_KEYS and not (service_name == "redis" and name == "redis_password")
         }
-        actual_file_keys = {key for key in environment if key.endswith("_FILE")}
+        actual_file_keys = {
+            key
+            for key, value in environment.items()
+            if key.endswith("_FILE") and value not in (None, "")
+        }
         if actual_file_keys != expected_file_keys:
             raise RuntimeError(f"Compose file-secret environment for {service_name} is incomplete or excessive")
         for key, value in environment.items():
