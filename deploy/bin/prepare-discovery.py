@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Generate host-specific ingress policy (legacy filename retained for upgrades)."""
+import argparse
 import ipaddress
 import json
 import os
@@ -7,6 +8,8 @@ import re
 import shlex
 import subprocess
 from pathlib import Path
+
+argparse.ArgumentParser(description=__doc__).parse_args()
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "deploy/generated"
