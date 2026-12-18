@@ -1,4 +1,4 @@
-FROM golang:1.26-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS gosu
+FROM golang:1.27.5-alpine@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS gosu
 RUN go mod download github.com/tianon/gosu@v0.0.0-20261025094355-29b939aa5bd4 \
     && cp -R /go/pkg/mod/github.com/tianon/gosu@v0.0.0-20261025094355-29b939aa5bd4 /src \
     && chmod -R u+w /src \
@@ -11,6 +11,9 @@ RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends postgresql-15-pgrouting \
     && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade login.defs passwd \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 COPY --from=gosu /out/gosu /usr/local/bin/gosu
 

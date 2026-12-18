@@ -4,6 +4,7 @@ RUN rm -rf /var/lib/apt/lists/* \
     && find /etc/apt -type f \( -name '*.list' -o -name '*.sources' \) -exec sed -i -e 's|http://deb.debian.org/|https://deb.debian.org/|g' -e 's|http://security.debian.org/|https://security.debian.org/|g' {} + \
     && apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update \
     && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends --only-upgrade login.defs passwd \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /signatures \
     && chown clamav:clamav /signatures
