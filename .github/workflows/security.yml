@@ -337,8 +337,56 @@ jobs:
           printf '%s\n' "$DEPLOY_KEY" > "$deploy_ssh_dir/deploy_key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$deploy_ssh_dir/known_hosts"
           unset DEPLOY_KEY DEPLOY_KNOWN_HOSTS
+          case "$DEPLOY_HOST" in ''|*[!A-Za-z0-9._-]*) echo 'Invalid DEPLOY_HOST' >&2; exit 2 ;; esac
+          case "$DEPLOY_USER" in ''|*[!A-Za-z0-9._-]*) echo 'Invalid DEPLOY_USER' >&2; exit 2 ;; esac
           case "$DEPLOY_PATH" in /*) ;; *) echo 'DEPLOY_PATH must be absolute' >&2; exit 2 ;; esac
           case "$DEPLOY_PATH" in *[!A-Za-z0-9._/-]*) echo 'Invalid DEPLOY_PATH' >&2; exit 2 ;; esac
           case "$DEPLOY_PORT" in '' ) DEPLOY_PORT=22 ;; *[!0-9]*) echo 'Invalid DEPLOY_PORT' >&2; exit 2 ;; esac
-          deploy_ref=${GITHUB_REF#refs/heads/}
-          ssh -i "$deploy_ssh_dir/deploy_key" -p "$DEPLOY_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$deploy_ssh_dir/known_hosts" "$DEPLOY_USER@$DEPLOY_HOST" "cd $DEPLOY_PATH && git fetch infrastructure $deploy_ref && git reset --hard FETCH_HEAD && MILK_REQUIRE_FILE_SECRETS=1 IMAGE_TAG=sha-${GITHUB_SHA} SCHEDULER_IMAGE=hxjensu/table-scheduler:sha-${GITHUB_SHA} REDIS_IMAGE=hxjensu/table-redis:sha-${GITHUB_SHA} POSTGRES_IMAGE=hxjensu/table-postgres:sha-${GITHUB_SHA} CLAMAV_IMAGE=hxjensu/table-clamav-signatures:sha-${GITHUB_SHA} MINIO_INIT_IMAGE=hxjensu/table-minio-init:sha-${GITHUB_SHA} EDGE_IMAGE=hxjensu/table-edge:sha-${GITHUB_SHA} ./deploy/bin/deploy.sh"
+          case "$GITHUB_SHA" in ''|*[!0-9a-f]*) echo 'Invalid release SHA' >&2; exit 2 ;; esac
+          [ "${#GITHUB_SHA}" -eq 40 ] || { echo 'Release SHA must be a full Git SHA' >&2; exit 2; }
+          ssh -i "$deploy_ssh_dir/deploy_key" -p "$DEPLOY_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$deploy_ssh_dir/known_hosts" "$DEPLOY_USER@$DEPLOY_HOST" sh -s -- "$DEPLOY_PATH" "$GITHUB_SHA" <<'REMOTE_DEPLOY'
+          set -eu
+          deploy_path=$(realpath -e "$1")
+          release_sha=$2
+          [ -d "$deploy_path/.git" ] || { echo 'DEPLOY_PATH is not a Git checkout' >&2; exit 3; }
+          checkout_root=$(git -C "$deploy_path" rev-parse --show-toplevel)
+          [ "$checkout_root" = "$deploy_path" ] || { echo 'DEPLOY_PATH must be the checkout root' >&2; exit 3; }
+          remote_url=$(git -C "$deploy_path" remote get-url infrastructure)
+          case "$remote_url" in
+            git@github.com:hxjensu/bsut_schedule_infrastructure.git|https://github.com/hxjensu/bsut_schedule_infrastructure.git) ;;
+            *) echo 'The infrastructure remote is missing or does not point to the approved repository' >&2; exit 3 ;;
+          esac
+          if [ -n "$(git -C "$deploy_path" status --porcelain)" ]; then
+            echo 'Refusing deployment: checkout has local changes. Preserve persistent data and prepare a clean deployment checkout first.' >&2
+            exit 3
+          fi
+          docker info >/dev/null 2>&1 || { echo 'Deployment user cannot access the Docker daemon' >&2; exit 3; }
+          deploy/bin/compose.sh config --quiet
+          deploy/bin/compose.sh config --format json | python3 -c '
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1]).resolve(strict=True)
+          volumes = json.load(sys.stdin).get("services", {}).get("redis", {}).get("volumes", [])
+          sources = [item.get("source") for item in volumes if item.get("target") == "/data" and item.get("type") == "bind"]
+          if len(sources) != 1 or not sources[0]:
+              raise SystemExit("Redis must have exactly one host bind mount at /data")
+          source = pathlib.Path(sources[0]).resolve(strict=True)
+          if source == root or root in source.parents:
+              raise SystemExit("Redis data path must be outside DEPLOY_PATH to protect it from checkout updates")
+          if not source.is_dir() or not any(source.iterdir()):
+              raise SystemExit("Redis data path must be an existing, non-empty directory")
+          ' "$deploy_path"
+          git -C "$deploy_path" fetch --no-tags infrastructure "$release_sha"
+          fetched_sha=$(git -C "$deploy_path" rev-parse FETCH_HEAD)
+          [ "$fetched_sha" = "$release_sha" ] || { echo 'Fetched commit does not match the image release SHA' >&2; exit 3; }
+          git -C "$deploy_path" reset --hard "$release_sha"
+          cd "$deploy_path"
+          MILK_REQUIRE_FILE_SECRETS=1 \
+            IMAGE_TAG="sha-$release_sha" \
+            SCHEDULER_IMAGE="hxjensu/table-scheduler:sha-$release_sha" \
+            REDIS_IMAGE="hxjensu/table-redis:sha-$release_sha" \
+            POSTGRES_IMAGE="hxjensu/table-postgres:sha-$release_sha" \
+            CLAMAV_IMAGE="hxjensu/table-clamav-signatures:sha-$release_sha" \
+            MINIO_INIT_IMAGE="hxjensu/table-minio-init:sha-$release_sha" \
+            EDGE_IMAGE="hxjensu/table-edge:sha-$release_sha" \
+            ./deploy/bin/deploy.sh
+          REMOTE_DEPLOY
