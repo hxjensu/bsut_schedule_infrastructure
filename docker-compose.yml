@@ -574,7 +574,7 @@ services:
     environment:
       CLAMAV_MAX_SIGNATURE_AGE_SECONDS: ${CLAMAV_MAX_SIGNATURE_AGE_SECONDS:-259200}
       CLAMAV_SEED_IMAGE: ${CLAMAV_SEED_IMAGE:-clamav/clamav:1.5}
-      CLAMAV_DATABASE_MIRROR: ${CLAMAV_DATABASE_MIRROR:-https://packages.microsoft.com/clamav}
+      CLAMAV_DATABASE_MIRROR: ${CLAMAV_DATABASE_MIRROR:-}
     networks:
     - edge
     restart: unless-stopped

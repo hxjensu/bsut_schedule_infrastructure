@@ -12,6 +12,19 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 
+
+def is_retired_microsoft_clamav_mirror(mirror):
+    try:
+        parsed = urllib.parse.urlsplit(mirror)
+    except ValueError:
+        return False
+    path = parsed.path.rstrip("/")
+    return (
+        (parsed.hostname or "").lower() == "packages.microsoft.com"
+        and (path == "/clamav" or path.startswith("/clamav/"))
+    )
+
+
 def run(args, timeout=60):
     result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, timeout=timeout)
     if result.returncode:
@@ -96,25 +109,43 @@ def main():
         if not digest:
             raise RuntimeError('Official image digest unavailable')
         print('Official signature image:', digest, flush=True)
-        mirror = service.get('environment', {}).get('CLAMAV_DATABASE_MIRROR', 'https://packages.microsoft.com/clamav')
+        mirror = service.get('environment', {}).get('CLAMAV_DATABASE_MIRROR', '').strip()
         source_mount = []
         metadata = None
+
+        if mirror and is_retired_microsoft_clamav_mirror(mirror):
+            print('Microsoft no longer supports its /clamav mirror; using the official-image bootstrap.', flush=True)
+        elif mirror:
+            try:
+                cache, metadata_path, metadata = mirror_databases(folder, mirror)
+                source_mount = ['-v', str(cache) + ':/var/lib/clamav:ro']
+                print('Downloaded/cached mirror data; ClamAV verifies databases before use.', flush=True)
+            except (OSError, ValueError, RuntimeError, urllib.error.URLError) as error:
+                print(f'Mirror unavailable ({type(error).__name__}); trying official-image bootstrap.', flush=True)
+        else:
+            print('No external database mirror configured; using the official-image bootstrap.', flush=True)
+
+        def seed(source):
+            return run(['docker', 'run', '--rm', '--network', 'none', '--read-only',
+                        '-v', mounts[0]['Name'] + ':/signatures',
+                        '-v', str(ROOT / 'deploy/antivirus/update-signatures.sh') + ':/seed.sh:ro',
+                        *source,
+                        '--entrypoint', 'sh', digest, '/seed.sh', '--seed-only'], timeout=300)
+
         try:
-            cache, metadata_path, metadata = mirror_databases(folder, mirror)
-            source_mount = ['-v', str(cache) + ':/var/lib/clamav:ro']
-            print('Downloaded/cached mirror data; cryptographic verification required before installation.', flush=True)
-        except (OSError, ValueError, RuntimeError, urllib.error.URLError) as error:
-            print(f'Mirror unavailable ({type(error).__name__}); trying verified official-image bootstrap.', flush=True)
-        output = run(['docker', 'run', '--rm', '--network', 'none', '--read-only',
-                      '-v', mounts[0]['Name'] + ':/signatures',
-                      '-v', str(ROOT / 'deploy/antivirus/update-signatures.sh') + ':/seed.sh:ro',
-                      *source_mount,
-                      '--entrypoint', 'sh', digest, '/seed.sh', '--seed-only'], timeout=300)
-        if metadata is not None:
-            metadata_path.write_text(json.dumps(metadata))
-        print(output.strip(), flush=True)
-        # The embedded build date remains the acceptance gate. Registry age is not assumed.
-        run(['docker', 'exec', ids[0], 'sh', '/opt/antivirus/check-signatures.sh'])
+            output = seed(source_mount)
+            if metadata is not None:
+                metadata_path.write_text(json.dumps(metadata))
+            print(output.strip(), flush=True)
+            # A responsive mirror can still serve stale CVDs. The runtime
+            # freshness check remains the acceptance gate.
+            run(['docker', 'exec', ids[0], 'sh', '/opt/antivirus/check-signatures.sh'])
+        except RuntimeError:
+            if not source_mount:
+                raise
+            print('Mirror seed failed or did not meet the freshness gate; retrying with the official image.', flush=True)
+            print(seed([]).strip(), flush=True)
+            run(['docker', 'exec', ids[0], 'sh', '/opt/antivirus/check-signatures.sh'])
         print('Signature freshness: PASS; existing API/scanners use the shared volume immediately.')
 
 
