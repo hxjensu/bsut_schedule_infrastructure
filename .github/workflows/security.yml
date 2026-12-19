@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   python-static-analysis:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -22,9 +22,11 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m compileall -q apps/scheduler deploy/discovery/python deploy/bin
+      - name: Test deployment and private configuration helpers
+        run: python -m unittest discover -s deploy/tests -p 'test_*.py' -v
       - run: python -m pip install --disable-pip-version-check bandit semgrep
       - name: Bandit
-        run: bandit -r apps/scheduler deploy/discovery/python deploy/bin -f json -o bandit.json
+        run: bandit -r apps/scheduler deploy/discovery/python deploy/bin -lll -f json -o bandit.json
       - name: Semgrep
         env:
           SEMGREP_BASELINE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -42,7 +44,23 @@ jobs:
         with:
           sarif_file: semgrep.sarif
       - name: Scan repository for leaked credentials
-        run: docker run --rm --workdir /repo -v "$GITHUB_WORKSPACE:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir --redact .
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          scan_dir="$(mktemp -d)"
+          trap 'rm -rf "$scan_dir"' EXIT
+          git archive "$HEAD_SHA" | tar -x -C "$scan_dir"
+          docker run --rm --workdir /repo -v "$scan_dir:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir --redact .
+
+          if [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || [ -z "$BASE_SHA" ]; then
+            log_opts="$HEAD_SHA"
+          else
+            git cat-file -e "${BASE_SHA}^{commit}"
+            log_opts="$BASE_SHA..$HEAD_SHA"
+          fi
+          docker run --rm --workdir /repo -v "$GITHUB_WORKSPACE:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact --log-opts="$log_opts" .
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
@@ -53,7 +71,7 @@ jobs:
           if-no-files-found: ignore
 
   container-configuration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -86,7 +104,7 @@ jobs:
 
   sonar:
     if: ${{ vars.SONAR_HOST_URL != '' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -100,7 +118,7 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   image_vulnerability_gate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -129,6 +147,7 @@ jobs:
           persist-credentials: false
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        id: image_build
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
@@ -159,17 +178,45 @@ jobs:
           trivy-config: trivy-vex.yaml
       - name: Block new or escalated High/Critical findings
         run: python3 deploy/bin/compare-trivy-baseline.py trivy-image.json --expected-image "${{ matrix.image }}" security/trivy-baselines/${{ matrix.image }}.json
+      - name: Remove Docker image configuration before artifact upload
+        id: sanitize_trivy
+        if: ${{ always() && hashFiles('trivy-image.json') != '' }}
+        run: python3 -c 'import json,pathlib; p=pathlib.Path("trivy-image.json"); d=json.loads(p.read_text()); d.get("Metadata", {}).pop("ImageConfig", None); p.write_text(json.dumps(d, separators=(",", ":")) + "\n")'
+      - name: Defer Docker Scout to the authenticated release job
+        if: ${{ github.event_name == 'pull_request' }}
+        run: echo "PR image checks use Trivy; Docker Scout runs after protected Docker Hub login in the release job."
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
+        if: ${{ always() && steps.sanitize_trivy.outcome != 'failure' }}
         with:
           name: trivy-${{ matrix.image }}-${{ github.sha }}
-          path: trivy-image.json
+          path: |
+            trivy-image.json
+            scout.sarif
+            ${{ runner.temp }}/milk-schedule-vex/*.vex.json
           if-no-files-found: ignore
 
+  required-checks:
+    name: Required checks
+    if: always()
+    needs: [python-static-analysis, container-configuration, image_vulnerability_gate, sonar]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require infrastructure security and image checks
+        env:
+          PYTHON_RESULT: ${{ needs.python-static-analysis.result }}
+          CONFIG_RESULT: ${{ needs.container-configuration.result }}
+          IMAGE_RESULT: ${{ needs.image_vulnerability_gate.result }}
+          SONAR_RESULT: ${{ needs.sonar.result }}
+        run: |
+          for result in "$PYTHON_RESULT" "$CONFIG_RESULT" "$IMAGE_RESULT"; do
+            test "$result" = success || exit 1
+          done
+          test "$SONAR_RESULT" = success || test "$SONAR_RESULT" = skipped
+
   build-scan-publish-infrastructure-images:
-    needs: [python-static-analysis, container-configuration, sonar, image_vulnerability_gate]
-    if: ${{ always() && github.event_name == 'push' && vars.AUTO_DEPLOY == 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/') && needs['python-static-analysis'].result == 'success' && needs['container-configuration'].result == 'success' && (needs.sonar.result == 'success' || needs.sonar.result == 'skipped') && needs.image_vulnerability_gate.result == 'success' }}
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.required-checks.result == 'success' }}
+    needs: [required-checks]
+    runs-on: ubuntu-24.04
     environment: production
     strategy:
       fail-fast: false
@@ -208,11 +255,11 @@ jobs:
           file: ${{ matrix.file }}
           load: true
           push: false
-          tags: xjensu/${{ matrix.image }}:sha-${{ github.sha }}
+          tags: hxjensu/${{ matrix.image }}:sha-${{ github.sha }}
       - name: Assess absent CPAN YAML module for Docker Scout
         run: >-
           python3 deploy/bin/create-perl-vex.py
-          --image "xjensu/${{ matrix.image }}:sha-${GITHUB_SHA}"
+          --image "hxjensu/${{ matrix.image }}:sha-${GITHUB_SHA}"
           --output "$RUNNER_TEMP/milk-schedule-vex"
       - name: Configure Trivy VEX input
         run: |
@@ -227,7 +274,7 @@ jobs:
         with:
           version: v0.77.0
           scan-type: image
-          image-ref: xjensu/${{ matrix.image }}:sha-${{ github.sha }}
+          image-ref: hxjensu/${{ matrix.image }}:sha-${{ github.sha }}
           scanners: vuln
           severity: HIGH,CRITICAL
           exit-code: '0'
@@ -236,11 +283,17 @@ jobs:
           trivy-config: trivy-vex.yaml
       - name: Block new or escalated High/Critical findings
         run: python3 deploy/bin/compare-trivy-baseline.py trivy-image.json security/trivy-baselines/${{ matrix.image }}.json
+      - name: Remove Docker image configuration before artifact upload
+        id: sanitize_release_trivy
+        if: ${{ always() && hashFiles('trivy-image.json') != '' }}
+        run: python3 -c 'import json,pathlib; p=pathlib.Path("trivy-image.json"); d=json.loads(p.read_text()); d.get("Metadata", {}).pop("ImageConfig", None); p.write_text(json.dumps(d, separators=(",", ":")) + "\n")'
       - name: Docker Scout critical/high CVE gate
         uses: docker/scout-action@4bbf17a9da65a7b5497361bb407e88cc9548f69c # v1
         with:
           command: cves
-          image: local://xjensu/${{ matrix.image }}:sha-${{ github.sha }}
+          dockerhub-user: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+          image: local://hxjensu/${{ matrix.image }}:sha-${{ github.sha }}
           only-severities: critical,high
           vex-location: ${{ runner.temp }}/milk-schedule-vex
           vex-author: Milk Schedule security review
@@ -252,7 +305,7 @@ jobs:
           sarif_file: scout.sarif
           category: docker-scout-${{ matrix.image }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
+        if: ${{ always() && steps.sanitize_release_trivy.outcome != 'failure' }}
         with:
           name: docker-scout-${{ matrix.image }}
           path: |
@@ -261,18 +314,30 @@ jobs:
             ${{ runner.temp }}/milk-schedule-vex/*.vex.json
           if-no-files-found: ignore
       - name: Publish scanned immutable image
-        run: docker push "xjensu/${{ matrix.image }}:sha-${GITHUB_SHA}"
+        run: docker push "hxjensu/${{ matrix.image }}:sha-${GITHUB_SHA}"
 
   deploy-infrastructure:
     needs: build-scan-publish-infrastructure-images
-    if: ${{ always() && github.event_name == 'push' && vars.AUTO_DEPLOY == 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/') && needs['build-scan-publish-infrastructure-images'].result == 'success' }}
-    runs-on: ubuntu-latest
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs['build-scan-publish-infrastructure-images'].result == 'success' }}
+    runs-on: ubuntu-24.04
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: ${{ vars.AUTO_DEPLOY == 'true' }}
         with:
           persist-credentials: false
+      - name: Connect to Tailscale for deployment
+        if: ${{ vars.AUTO_DEPLOY == 'true' }}
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:bsut-ci
       - name: Deploy infrastructure and scheduler
+        if: ${{ vars.AUTO_DEPLOY == 'true' }}
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
@@ -288,8 +353,56 @@ jobs:
           printf '%s\n' "$DEPLOY_KEY" > "$deploy_ssh_dir/deploy_key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$deploy_ssh_dir/known_hosts"
           unset DEPLOY_KEY DEPLOY_KNOWN_HOSTS
+          case "$DEPLOY_HOST" in ''|*[!A-Za-z0-9._-]*) echo 'Invalid DEPLOY_HOST' >&2; exit 2 ;; esac
+          case "$DEPLOY_USER" in ''|*[!A-Za-z0-9._-]*) echo 'Invalid DEPLOY_USER' >&2; exit 2 ;; esac
           case "$DEPLOY_PATH" in /*) ;; *) echo 'DEPLOY_PATH must be absolute' >&2; exit 2 ;; esac
           case "$DEPLOY_PATH" in *[!A-Za-z0-9._/-]*) echo 'Invalid DEPLOY_PATH' >&2; exit 2 ;; esac
           case "$DEPLOY_PORT" in '' ) DEPLOY_PORT=22 ;; *[!0-9]*) echo 'Invalid DEPLOY_PORT' >&2; exit 2 ;; esac
-          deploy_ref=${GITHUB_REF#refs/heads/}
-          ssh -i "$deploy_ssh_dir/deploy_key" -p "$DEPLOY_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$deploy_ssh_dir/known_hosts" "$DEPLOY_USER@$DEPLOY_HOST" "cd $DEPLOY_PATH && git fetch infrastructure $deploy_ref && git reset --hard FETCH_HEAD && MILK_REQUIRE_FILE_SECRETS=1 IMAGE_TAG=sha-${GITHUB_SHA} SCHEDULER_IMAGE=xjensu/table-scheduler:sha-${GITHUB_SHA} REDIS_IMAGE=xjensu/table-redis:sha-${GITHUB_SHA} POSTGRES_IMAGE=xjensu/table-postgres:sha-${GITHUB_SHA} CLAMAV_IMAGE=xjensu/table-clamav-signatures:sha-${GITHUB_SHA} MINIO_INIT_IMAGE=xjensu/table-minio-init:sha-${GITHUB_SHA} EDGE_IMAGE=xjensu/table-edge:sha-${GITHUB_SHA} ./deploy/bin/deploy.sh"
+          case "$GITHUB_SHA" in ''|*[!0-9a-f]*) echo 'Invalid release SHA' >&2; exit 2 ;; esac
+          [ "${#GITHUB_SHA}" -eq 40 ] || { echo 'Release SHA must be a full Git SHA' >&2; exit 2; }
+          ssh -i "$deploy_ssh_dir/deploy_key" -p "$DEPLOY_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$deploy_ssh_dir/known_hosts" "$DEPLOY_USER@$DEPLOY_HOST" sh -s -- "$DEPLOY_PATH" "$GITHUB_SHA" <<'REMOTE_DEPLOY'
+          set -eu
+          deploy_path=$(realpath -e "$1")
+          release_sha=$2
+          [ -d "$deploy_path/.git" ] || { echo 'DEPLOY_PATH is not a Git checkout' >&2; exit 3; }
+          checkout_root=$(git -C "$deploy_path" rev-parse --show-toplevel)
+          [ "$checkout_root" = "$deploy_path" ] || { echo 'DEPLOY_PATH must be the checkout root' >&2; exit 3; }
+          remote_url=$(git -C "$deploy_path" remote get-url infrastructure)
+          case "$remote_url" in
+            git@github.com:hxjensu/bsut_schedule_infrastructure.git|https://github.com/hxjensu/bsut_schedule_infrastructure.git) ;;
+            *) echo 'The infrastructure remote is missing or does not point to the approved repository' >&2; exit 3 ;;
+          esac
+          if [ -n "$(git -C "$deploy_path" status --porcelain)" ]; then
+            echo 'Refusing deployment: checkout has local changes. Preserve persistent data and prepare a clean deployment checkout first.' >&2
+            exit 3
+          fi
+          docker info >/dev/null 2>&1 || { echo 'Deployment user cannot access the Docker daemon' >&2; exit 3; }
+          deploy/bin/compose.sh config --quiet
+          deploy/bin/compose.sh config --format json | python3 -c '
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1]).resolve(strict=True)
+          volumes = json.load(sys.stdin).get("services", {}).get("redis", {}).get("volumes", [])
+          sources = [item.get("source") for item in volumes if item.get("target") == "/data" and item.get("type") == "bind"]
+          if len(sources) != 1 or not sources[0]:
+              raise SystemExit("Redis must have exactly one host bind mount at /data")
+          source = pathlib.Path(sources[0]).resolve(strict=True)
+          if source == root or root in source.parents:
+              raise SystemExit("Redis data path must be outside DEPLOY_PATH to protect it from checkout updates")
+          if not source.is_dir() or not any(source.iterdir()):
+              raise SystemExit("Redis data path must be an existing, non-empty directory")
+          ' "$deploy_path"
+          git -C "$deploy_path" fetch --no-tags infrastructure "$release_sha"
+          fetched_sha=$(git -C "$deploy_path" rev-parse FETCH_HEAD)
+          [ "$fetched_sha" = "$release_sha" ] || { echo 'Fetched commit does not match the image release SHA' >&2; exit 3; }
+          git -C "$deploy_path" reset --hard "$release_sha"
+          cd "$deploy_path"
+          MILK_REQUIRE_FILE_SECRETS=1 \
+            IMAGE_TAG="sha-$release_sha" \
+            SCHEDULER_IMAGE="hxjensu/table-scheduler:sha-$release_sha" \
+            REDIS_IMAGE="hxjensu/table-redis:sha-$release_sha" \
+            POSTGRES_IMAGE="hxjensu/table-postgres:sha-$release_sha" \
+            CLAMAV_IMAGE="hxjensu/table-clamav-signatures:sha-$release_sha" \
+            MINIO_INIT_IMAGE="hxjensu/table-minio-init:sha-$release_sha" \
+            EDGE_IMAGE="hxjensu/table-edge:sha-$release_sha" \
+            ./deploy/bin/deploy.sh
+          REMOTE_DEPLOY

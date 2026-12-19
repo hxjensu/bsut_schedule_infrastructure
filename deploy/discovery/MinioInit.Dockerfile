@@ -1,4 +1,4 @@
-FROM golang:1.26-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS client
+FROM golang:1.27.5-alpine@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS client
 WORKDIR /build
 COPY mc-build/go.mod mc-build/go.sum ./
 RUN GOTOOLCHAIN=local go mod download \

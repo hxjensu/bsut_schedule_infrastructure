@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Generate host-specific ingress policy (legacy filename retained for upgrades)."""
+import argparse
 import ipaddress
 import json
 import os
@@ -8,8 +9,18 @@ import shlex
 import subprocess
 from pathlib import Path
 
+argparse.ArgumentParser(description=__doc__).parse_args()
+
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "deploy/generated"
+marker_file = OUT / "compose.env"
+if marker_file.is_symlink():
+    raise SystemExit("Refusing a symlinked generated Compose environment.")
+if marker_file.is_file() and "MILK_FILE_SECRETS=1" in marker_file.read_text().splitlines():
+    raise SystemExit(
+        "File-secret mode is active; refusing to overwrite its configuration. "
+        "Use the existing generated network configuration."
+    )
 OUT.mkdir(mode=0o700, parents=True, exist_ok=True)
 os.chmod(OUT, 0o700)
 addresses = json.loads(subprocess.check_output(["ip", "-j", "-4", "address", "show"], text=True))

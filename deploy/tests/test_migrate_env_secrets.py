@@ -50,6 +50,24 @@ class SecretMigrationTests(unittest.TestCase):
 
         migration.validate_secret_compose_config(config)
 
+        # MinIO clears image-provided *_FILE fallback variables in the base
+        # Compose file; empty placeholders are not active secret references.
+        empty_file_placeholders = deepcopy(config)
+        empty_file_placeholders["services"]["minio"]["environment"].update({
+            "MINIO_ACCESS_KEY_FILE": "",
+            "MINIO_SECRET_KEY_FILE": "",
+            "MINIO_KMS_SECRET_KEY_FILE": "",
+            "MINIO_CONFIG_ENV_FILE": "",
+        })
+        migration.validate_secret_compose_config(empty_file_placeholders)
+
+        unexpected_file_reference = deepcopy(config)
+        unexpected_file_reference["services"]["minio"]["environment"][
+            "MINIO_CONFIG_ENV_FILE"
+        ] = "/run/secrets/unknown"
+        with self.assertRaisesRegex(RuntimeError, "file-secret environment"):
+            migration.validate_secret_compose_config(unexpected_file_reference)
+
         missing_mount = deepcopy(config)
         missing_mount["services"]["ops_console"]["secrets"].remove("ops_console_password")
         with self.assertRaisesRegex(RuntimeError, "mounts.*incomplete"):
