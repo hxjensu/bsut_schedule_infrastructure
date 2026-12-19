@@ -214,7 +214,7 @@ jobs:
           test "$SONAR_RESULT" = success || test "$SONAR_RESULT" = skipped
 
   build-scan-publish-infrastructure-images:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.required-checks.result == 'success' }}
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.required-checks.result == 'success' }}
     needs: [required-checks]
     runs-on: ubuntu-24.04
     environment: production
