@@ -1,0 +1,79 @@
+name: Server connectivity preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - name: Connect runner to the tailnet
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:bsut-ci
+
+      - name: Verify SSH, deployment checkout, Docker access, and Compose config
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${DEPLOY_HOST:?DEPLOY_HOST is required}"
+          : "${DEPLOY_USER:?DEPLOY_USER is required}"
+          : "${DEPLOY_PATH:?DEPLOY_PATH is required}"
+          : "${DEPLOY_KEY:?DEPLOY_SSH_PRIVATE_KEY is required}"
+          : "${DEPLOY_KNOWN_HOSTS:?DEPLOY_KNOWN_HOSTS is required}"
+          case "$DEPLOY_HOST" in 100.113.87.60|studentschedule.tail5af72d.ts.net) ;; *) echo 'Unexpected deployment host' >&2; exit 2 ;; esac
+          case "$DEPLOY_USER" in bsutdeploy) ;; *) echo 'Unexpected deployment user' >&2; exit 2 ;; esac
+          case "$DEPLOY_PATH" in /home/bsutdeploy/bsut_schedule_infrastructure) ;; *) echo 'Unexpected deployment checkout path' >&2; exit 2 ;; esac
+          case "$DEPLOY_PORT" in '' ) DEPLOY_PORT=22 ;; *[!0-9]*) echo 'Invalid DEPLOY_PORT' >&2; exit 2 ;; esac
+          ssh_dir="$(mktemp -d)"
+          trap 'rm -rf "$ssh_dir"' EXIT
+          chmod 700 "$ssh_dir"
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/deploy_key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          unset DEPLOY_KEY DEPLOY_KNOWN_HOSTS
+          ssh-keygen -y -P '' -f "$ssh_dir/deploy_key" >/dev/null
+          ssh -i "$ssh_dir/deploy_key" -p "$DEPLOY_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            "$DEPLOY_USER@$DEPLOY_HOST" sh -s -- "$DEPLOY_PATH" <<'REMOTE_PREFLIGHT'
+          set -eu
+          deploy_path=$(realpath -e "$1")
+          [ "$deploy_path" = /home/bsutdeploy/bsut_schedule_infrastructure ] || { echo 'Unexpected checkout root' >&2; exit 3; }
+          [ -d "$deploy_path/.git" ] || { echo 'Deployment path is not a Git checkout' >&2; exit 3; }
+          [ "$(git -C "$deploy_path" rev-parse --show-toplevel)" = "$deploy_path" ] || { echo 'Deployment path is not the checkout root' >&2; exit 3; }
+          remote_url=$(git -C "$deploy_path" remote get-url infrastructure)
+          case "$remote_url" in
+            git@github.com:hxjensu/bsut_schedule_infrastructure.git|https://github.com/hxjensu/bsut_schedule_infrastructure.git) ;;
+            *) echo 'Infrastructure remote does not match the expected repository' >&2; exit 3 ;;
+          esac
+          if [ -n "$(git -C "$deploy_path" status --porcelain)" ]; then
+            echo 'Deployment checkout has local changes' >&2
+            exit 3
+          fi
+          docker info >/dev/null
+          cd "$deploy_path"
+          python3 deploy/bin/check-private-config.py
+          ./deploy/bin/compose.sh config --quiet
+          printf 'SSH, Docker access, private-config checks, and Compose validation: PASS\n'
+          active_root=$(docker inspect api_geteway --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' 2>/dev/null || true)
+          if [ -n "$active_root" ] && [ "$active_root" != "$deploy_path" ]; then
+            printf '::warning::The running API stack uses a different checkout: %s\n' "$active_root"
+          fi
+          REMOTE_PREFLIGHT
