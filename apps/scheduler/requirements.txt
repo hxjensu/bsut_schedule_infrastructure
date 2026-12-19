@@ -1,7 +1,7 @@
 # Reproducible scheduler environment; includes OR-Tools transitive dependencies.
 absl-py==2.5.0
 immutabledict==4.3.1
-numpy==2.4.6
+numpy==2.5.5
 ortools==9.15.6755
 pandas==3.0.6
 protobuf==6.33.6
