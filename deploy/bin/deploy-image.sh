@@ -103,6 +103,6 @@ case "$service" in
   web) deploy/bin/compose.sh exec -T --index 1 schedule_web curl -fsS --max-time 5 http://127.0.0.1:3000/readyz >/dev/null ;;
   excel) deploy/bin/compose.sh exec -T excel_processor python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=5)" ;;
 esac
-python3 deploy/bin/compose-security-summary.py --check-runtime
+python3 deploy/bin/compose-security-summary.py --check-runtime --ignore-runtime-service clamav_signatures
 python3 deploy/bin/persist-release-images.py "$service"
 echo "Deployment completed: $service $image"

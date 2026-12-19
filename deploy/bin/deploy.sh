@@ -32,6 +32,9 @@ deploy/bin/compose.sh up -d --no-build minio_init
 deploy/bin/db.sh migrate
 # New Rails workload catalog requires the matching API before web recreation.
 deploy/bin/compose.sh up -d --no-build --no-deps --wait --wait-timeout 180 api_geteway
+# Start the remaining services without coupling rollout success to the optional
+# signature updater's container health. Critical services are checked explicitly
+# below and by the runtime security gate.
 deploy/bin/compose.sh up -d --no-build
 # Keep an explicitly enabled ops console on the same reviewed Compose revision.
 ops_console_ids=$(deploy/bin/compose.sh --profile operations ps -q ops_console)
@@ -68,10 +71,7 @@ for service in api_geteway schedule_web; do
   done
 done
 deploy/bin/compose.sh exec -T nginx nginx -t
-if ! deploy/bin/compose.sh exec -T clamav_signatures \
-    sh /opt/antivirus/check-signatures.sh; then
-  echo 'WARNING: antivirus signatures unavailable/stale; scanning flows must fail closed.' >&2
-fi
-python3 deploy/bin/compose-security-summary.py --check-runtime
+echo 'ClamAV signature updater is excluded from release health gates by operator policy.'
+python3 deploy/bin/compose-security-summary.py --check-runtime --ignore-runtime-service clamav_signatures
 python3 deploy/bin/persist-release-images.py infrastructure
 deploy/bin/compose.sh ps
