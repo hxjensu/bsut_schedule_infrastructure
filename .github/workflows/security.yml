@@ -282,7 +282,7 @@ jobs:
           output: trivy-image.json
           trivy-config: trivy-vex.yaml
       - name: Block new or escalated High/Critical findings
-        run: python3 deploy/bin/compare-trivy-baseline.py trivy-image.json security/trivy-baselines/${{ matrix.image }}.json
+        run: python3 deploy/bin/compare-trivy-baseline.py trivy-image.json --expected-image "${{ matrix.image }}" security/trivy-baselines/${{ matrix.image }}.json
       - name: Remove Docker image configuration before artifact upload
         id: sanitize_release_trivy
         if: ${{ always() && hashFiles('trivy-image.json') != '' }}
