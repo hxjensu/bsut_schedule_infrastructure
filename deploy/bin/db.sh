@@ -7,10 +7,26 @@ case "${1:-}" in
   *) echo 'Usage: db.sh create|migrate|seed|version' >&2; exit 2 ;;
 esac
 [ "$#" -eq 1 ] || exit 2
-# Runtime images omit pg_dump; migrations do not need to generate a schema dump.
+# A one-off Compose command overrides the service command, so it must load the
+# file secret itself. In file-secret mode DATABASE_URL is intentionally empty
+# and DATABASE_URL_FILE points to the mounted secret. The regular API startup
+# handles this, but invoking Hanami directly bypasses that startup path.
 if [ "$1" = migrate ]; then
-  exec deploy/bin/compose.sh run --rm --no-deps api_geteway \
-    bundle exec hanami db migrate --no-dump
+  set -- migrate --no-dump
 fi
-exec deploy/bin/compose.sh run --rm --no-deps api_geteway \
-  bundle exec hanami db "$1"
+exec deploy/bin/compose.sh run --rm --no-deps --entrypoint /bin/sh api_geteway \
+  -c '
+    if [ -n "${DATABASE_URL_FILE:-}" ]; then
+      if [ ! -r "$DATABASE_URL_FILE" ]; then
+        echo "DATABASE_URL_FILE is not readable in the API container" >&2
+        exit 1
+      fi
+      DATABASE_URL=$(cat "$DATABASE_URL_FILE")
+      if [ -z "$DATABASE_URL" ]; then
+        echo "DATABASE_URL_FILE is empty" >&2
+        exit 1
+      fi
+      export DATABASE_URL
+    fi
+    exec bundle exec hanami db "$@"
+  ' sh "$@"
