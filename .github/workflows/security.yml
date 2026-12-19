@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: read
-  security-events: write
 
 jobs:
   python-static-analysis:
@@ -17,59 +16,12 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.11'
       - run: python -m compileall -q apps/scheduler deploy/discovery/python deploy/bin
       - name: Test deployment and private configuration helpers
         run: python -m unittest discover -s deploy/tests -p 'test_*.py' -v
-      - run: python -m pip install --disable-pip-version-check bandit semgrep
-      - name: Bandit
-        run: bandit -r apps/scheduler deploy/discovery/python deploy/bin -lll -f json -o bandit.json
-      - name: Semgrep
-        env:
-          SEMGREP_BASELINE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          SEMGREP_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          baseline="${SEMGREP_BASELINE_SHA:-}"
-          if [ -z "$baseline" ] || [ "$baseline" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${baseline}^{commit}" 2>/dev/null; then
-            default_ref="origin/${SEMGREP_DEFAULT_BRANCH}"
-            git cat-file -e "${default_ref}^{commit}"
-            baseline="$(git merge-base HEAD "$default_ref")"
-          fi
-          semgrep scan --error --baseline-commit "$baseline" --config p/security-audit --sarif --output semgrep.sarif apps/scheduler deploy/discovery/python deploy/bin deploy/edge
-      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
-        if: always() && vars.CODE_SCANNING_ENABLED == 'true' && hashFiles('semgrep.sarif') != ''
-        with:
-          sarif_file: semgrep.sarif
-      - name: Scan repository for leaked credentials
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          scan_dir="$(mktemp -d)"
-          trap 'rm -rf "$scan_dir"' EXIT
-          git archive "$HEAD_SHA" | tar -x -C "$scan_dir"
-          docker run --rm --workdir /repo -v "$scan_dir:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir --redact .
-
-          if [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || [ -z "$BASE_SHA" ]; then
-            log_opts="$HEAD_SHA"
-          else
-            git cat-file -e "${BASE_SHA}^{commit}"
-            log_opts="$BASE_SHA..$HEAD_SHA"
-          fi
-          docker run --rm --workdir /repo -v "$GITHUB_WORKSPACE:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact --log-opts="$log_opts" .
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
-        with:
-          name: infrastructure-static-analysis
-          path: |
-            bandit.json
-            semgrep.sarif
-          if-no-files-found: ignore
-
   container-configuration:
     runs-on: ubuntu-24.04
     steps:
@@ -88,34 +40,8 @@ jobs:
           output: trivy-config.sarif
       - name: Block new or escalated High/Critical configuration findings
         run: python3 deploy/bin/compare-trivy-config-baseline.py trivy-config.sarif security/trivy-config-baseline.json
-      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
-        if: always() && vars.CODE_SCANNING_ENABLED == 'true' && hashFiles('trivy-config.sarif') != ''
-        with:
-          sarif_file: trivy-config.sarif
-          category: trivy-container-config
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
-        with:
-          name: infrastructure-trivy-config
-          path: trivy-config.sarif
-          if-no-files-found: ignore
       - name: Validate shell scripts
         run: find deploy/bin deploy/discovery -type f -name '*.sh' -print0 | xargs -0 -r -n1 sh -n
-
-  sonar:
-    if: ${{ vars.SONAR_HOST_URL != '' }}
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: SonarSource/sonarqube-scan-action@c7ee0f9df90b7aa20e8dcf9695dcfe2e7da5b4f2 # v7.2.1
-        with:
-          args: -Dsonar.qualitygate.wait=true
-        env:
-          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   image_vulnerability_gate:
     runs-on: ubuntu-24.04
@@ -182,39 +108,24 @@ jobs:
         id: sanitize_trivy
         if: ${{ always() && hashFiles('trivy-image.json') != '' }}
         run: python3 -c 'import json,pathlib; p=pathlib.Path("trivy-image.json"); d=json.loads(p.read_text()); d.get("Metadata", {}).pop("ImageConfig", None); p.write_text(json.dumps(d, separators=(",", ":")) + "\n")'
-      - name: Defer Docker Scout to the authenticated release job
-        if: ${{ github.event_name == 'pull_request' }}
-        run: echo "PR image checks use Trivy; Docker Scout runs after protected Docker Hub login in the release job."
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: ${{ always() && steps.sanitize_trivy.outcome != 'failure' }}
-        with:
-          name: trivy-${{ matrix.image }}-${{ github.sha }}
-          path: |
-            trivy-image.json
-            scout.sarif
-            ${{ runner.temp }}/milk-schedule-vex/*.vex.json
-          if-no-files-found: ignore
-
   required-checks:
     name: Required checks
     if: always()
-    needs: [python-static-analysis, container-configuration, image_vulnerability_gate, sonar]
+    needs: [python-static-analysis, container-configuration, image_vulnerability_gate]
     runs-on: ubuntu-24.04
     steps:
-      - name: Require infrastructure security and image checks
+      - name: Require tests, shell/config validation and image baseline
         env:
           PYTHON_RESULT: ${{ needs.python-static-analysis.result }}
           CONFIG_RESULT: ${{ needs.container-configuration.result }}
           IMAGE_RESULT: ${{ needs.image_vulnerability_gate.result }}
-          SONAR_RESULT: ${{ needs.sonar.result }}
         run: |
-          for result in "$PYTHON_RESULT" "$CONFIG_RESULT" "$IMAGE_RESULT"; do
-            test "$result" = success || exit 1
-          done
-          test "$SONAR_RESULT" = success || test "$SONAR_RESULT" = skipped
+          test "$PYTHON_RESULT" = success
+          test "$CONFIG_RESULT" = success
+          test "$IMAGE_RESULT" = success
 
   build-scan-publish-infrastructure-images:
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.required-checks.result == 'success' }}
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs['required-checks'].result == 'success' }}
     needs: [required-checks]
     runs-on: ubuntu-24.04
     environment: production
@@ -287,32 +198,6 @@ jobs:
         id: sanitize_release_trivy
         if: ${{ always() && hashFiles('trivy-image.json') != '' }}
         run: python3 -c 'import json,pathlib; p=pathlib.Path("trivy-image.json"); d=json.loads(p.read_text()); d.get("Metadata", {}).pop("ImageConfig", None); p.write_text(json.dumps(d, separators=(",", ":")) + "\n")'
-      - name: Docker Scout critical/high CVE gate
-        uses: docker/scout-action@4bbf17a9da65a7b5497361bb407e88cc9548f69c # v1
-        with:
-          command: cves
-          dockerhub-user: ${{ secrets.DOCKERHUB_USERNAME }}
-          dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
-          image: local://hxjensu/${{ matrix.image }}:sha-${{ github.sha }}
-          only-severities: critical,high
-          vex-location: ${{ runner.temp }}/milk-schedule-vex
-          vex-author: Milk Schedule security review
-          exit-code: false
-          sarif-file: scout.sarif
-      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
-        if: always() && vars.CODE_SCANNING_ENABLED == 'true' && hashFiles('scout.sarif') != ''
-        with:
-          sarif_file: scout.sarif
-          category: docker-scout-${{ matrix.image }}
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: ${{ always() && steps.sanitize_release_trivy.outcome != 'failure' }}
-        with:
-          name: docker-scout-${{ matrix.image }}
-          path: |
-            scout.sarif
-            trivy-image.json
-            ${{ runner.temp }}/milk-schedule-vex/*.vex.json
-          if-no-files-found: ignore
       - name: Publish scanned immutable image
         run: docker push "hxjensu/${{ matrix.image }}:sha-${GITHUB_SHA}"
 

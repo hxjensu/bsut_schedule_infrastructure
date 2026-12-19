@@ -96,6 +96,28 @@
     {
       "ecosystem": "debian",
       "expires_on": "2027-01-15",
+      "installed_version": "3.46.1-7+deb13u2",
+      "package": "libsqlite3-0",
+      "rationale": "Trivy 0.77.0 identified this CVE after the 2026-12-16 baseline capture. The finding is in the same Debian libsqlite3-0 3.46.1-7+deb13u2 package already present in the captured image; apt-cache policy on 2026-12-19 still reports that version as the Trixie candidate, and Debian's tracker lists the source package as unfixed. The advisory is specific to SQLite built with FTS5 and requires attacker-controlled SQLite/FTS5 input and a vulnerable FTS5 operation. Source review found no SQLite use in the service code. The vulnerable library remains present, so this is a time-limited risk acceptance, not a false-positive or not-affected claim. References: https://security-tracker.debian.org/tracker/CVE-2026-154739 and https://security-tracker.debian.org/tracker/CVE-2026-154740.",
+      "remediation": "Check the Debian tracker and Trixie package candidate by 2027-01-15. As soon as Debian publishes a fixed libsqlite3-0 package, rebuild this exact image, remove these exact CVE entries, and rerun the Trivy gate. If Debian has not published a fix by expiry, assess a patched upstream build and obtain an explicit risk decision.",
+      "risk": "The Debian SQLite library remains installed and FTS5 is enabled in the Python Trixie runtime. A process that opens attacker-controlled SQLite/FTS5 content and issues the affected queries could suffer heap corruption or code execution. The audited service sources do not use SQLite, but compromise of a local process could change that exposure; do not treat this as a false positive.",
+      "severity": "HIGH",
+      "vulnerability_id": "CVE-2026-154739"
+    },
+    {
+      "ecosystem": "debian",
+      "expires_on": "2027-01-15",
+      "installed_version": "3.46.1-7+deb13u2",
+      "package": "libsqlite3-0",
+      "rationale": "Trivy 0.77.0 identified this CVE after the 2026-12-16 baseline capture. The finding is in the same Debian libsqlite3-0 3.46.1-7+deb13u2 package already present in the captured image; apt-cache policy on 2026-12-19 still reports that version as the Trixie candidate, and Debian's tracker lists the source package as unfixed. The advisory is specific to SQLite built with FTS5 and requires attacker-controlled SQLite/FTS5 input and a vulnerable FTS5 operation. Source review found no SQLite use in the service code. The vulnerable library remains present, so this is a time-limited risk acceptance, not a false-positive or not-affected claim. References: https://security-tracker.debian.org/tracker/CVE-2026-154739 and https://security-tracker.debian.org/tracker/CVE-2026-154740.",
+      "remediation": "Check the Debian tracker and Trixie package candidate by 2027-01-15. As soon as Debian publishes a fixed libsqlite3-0 package, rebuild this exact image, remove these exact CVE entries, and rerun the Trivy gate. If Debian has not published a fix by expiry, assess a patched upstream build and obtain an explicit risk decision.",
+      "risk": "The Debian SQLite library remains installed and FTS5 is enabled in the Python Trixie runtime. A process that opens attacker-controlled SQLite/FTS5 content and issues the affected queries could suffer heap corruption or code execution. The audited service sources do not use SQLite, but compromise of a local process could change that exposure; do not treat this as a false positive.",
+      "severity": "HIGH",
+      "vulnerability_id": "CVE-2026-154740"
+    },
+    {
+      "ecosystem": "debian",
+      "expires_on": "2027-01-15",
       "installed_version": "257.13-1~deb13u1",
       "package": "libsystemd0",
       "rationale": "Trivy 0.77.0 reported no fixed package version in the Debian/vendor metadata at baseline capture; runtime exploitability has not been independently demonstrated.",

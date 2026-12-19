@@ -52,11 +52,30 @@ if [ "$service" = api ]; then
     echo 'PostgreSQL backup failed; API migrations were not started.' >&2
     exit 1
   fi
-  if ! deploy/bin/compose.sh exec -T db pg_restore --list - < "$backup_file" >/dev/null; then
+  # pg_restore requires a seekable custom archive. docker compose exec streams
+  # stdin, which pg_restore cannot seek, so stage the private dump in the DB
+  # container's ephemeral /tmp and remove it on every exit path.
+  check_file="/tmp/postgres-backup-check-${digest}-$$.dump"
+  cleanup_check_file() {
+    deploy/bin/compose.sh exec -T db rm -f -- "$check_file" >/dev/null 2>&1 || true
+  }
+  trap cleanup_check_file EXIT
+  if ! deploy/bin/compose.sh exec -T db sh -c 'cat > "$1"' sh "$check_file" < "$backup_file"; then
+    cleanup_check_file
+    trap - EXIT
+    rm -f -- "$backup_file"
+    echo 'PostgreSQL backup staging failed; API migrations were not started.' >&2
+    exit 1
+  fi
+  if ! deploy/bin/compose.sh exec -T db pg_restore --list "$check_file" >/dev/null; then
+    cleanup_check_file
+    trap - EXIT
     rm -f -- "$backup_file"
     echo 'PostgreSQL backup verification failed; API migrations were not started.' >&2
     exit 1
   fi
+  cleanup_check_file
+  trap - EXIT
   python3 - "$backup_dir" <<'PY'
 import pathlib
 import sys
