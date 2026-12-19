@@ -146,6 +146,13 @@ def main():
         action="store_true",
         help="return nonzero if running containers drift from configured security settings",
     )
+    parser.add_argument(
+        "--ignore-runtime-service",
+        action="append",
+        default=[],
+        metavar="SERVICE",
+        help="exclude one explicitly named Compose service from runtime drift enforcement",
+    )
     args = parser.parse_args()
     runtime_issues = []
     try:
@@ -153,7 +160,13 @@ def main():
             run([str(COMPOSE), "--profile", "operations", "config", "--format", "json"])
         )
         project_name = config.get("name", "")
-        for name, service in sorted(config.get("services", {}).items()):
+        services = config.get("services", {})
+        ignored_runtime_services = set(args.ignore_runtime_service)
+        unknown_ignored_services = ignored_runtime_services - set(services)
+        if unknown_ignored_services:
+            names = ", ".join(sorted(unknown_ignored_services))
+            raise RuntimeError(f"Unknown runtime service exclusion(s): {names}")
+        for name, service in sorted(services.items()):
             user = service.get("user") or "image default"
             read_only = bool(service.get("read_only", False))
             privileged = bool(service.get("privileged", False))
@@ -178,9 +191,12 @@ def main():
             )
             print(f"  published_ports={','.join(ports) or 'none'}")
             print(f"  sensitive_environment_keys={','.join(sensitive_keys) or 'none'} (values suppressed)")
+            if args.check_runtime and name in ignored_runtime_services:
+                print("  runtime_check=excluded by explicit service selection")
             containers = runtime_containers(name)
             if (
                 args.check_runtime
+                and name not in ignored_runtime_services
                 and not containers
                 and service.get("restart") != "no"
                 and not service.get("profiles")
@@ -222,7 +238,7 @@ def main():
                 actual_cap_drop = set(runtime_cap_drop or [])
                 expected_cap_add = set(caps_add or [])
                 actual_cap_add = set(runtime_cap_add or [])
-                if args.check_runtime:
+                if args.check_runtime and name not in ignored_runtime_services:
                     if (
                         status != "running"
                         and service.get("restart") != "no"
