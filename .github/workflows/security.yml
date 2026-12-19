@@ -261,6 +261,7 @@ jobs:
             echo 'Refusing deployment: checkout has local changes. Preserve persistent data and prepare a clean deployment checkout first.' >&2
             exit 3
           fi
+          cd "$deploy_path"
           docker info >/dev/null 2>&1 || { echo 'Deployment user cannot access the Docker daemon' >&2; exit 3; }
           deploy/bin/compose.sh config --quiet
           deploy/bin/compose.sh config --format json | python3 -c '
