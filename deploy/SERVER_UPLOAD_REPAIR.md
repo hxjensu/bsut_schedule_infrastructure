@@ -37,18 +37,18 @@ Expected final output:
 Signature freshness: PASS; existing API/scanners use the shared volume immediately.
 ```
 
-The helper downloads signed databases from the Microsoft-hosted HTTPS mirror, verifies their embedded ClamAV signatures and atomically installs only newer versions. The official ClamAV image supplies the verifier and bootstrap fallback. Freshness is checked using the actual database build date; downloading a file does not automatically make it acceptable.
+The helper can use an explicitly configured HTTPS mirror, but defaults to the official ClamAV image bootstrap. The retired `packages.microsoft.com/clamav` endpoint is ignored automatically. If a custom mirror responds with stale databases, the helper retries with the official image and still enforces the configured freshness limit. It never downgrades the shared signature volume.
 
 The helper preserves FreshClam cooldown state and the existing three-day freshness limit. If this command fails, inspect its error before proceeding. Do not disable scanning, change database timestamps or increase the allowed age to hide the failure.
 
-The server needs outbound HTTPS access to the configured mirror and Docker Hub. Settings default to:
+The server needs outbound HTTPS access to Docker Hub and, for direct FreshClam updates, the official ClamAV CDN. The optional mirror setting defaults to empty:
 
 ```dotenv
-CLAMAV_DATABASE_MIRROR=https://packages.microsoft.com/clamav
+CLAMAV_DATABASE_MIRROR=
 CLAMAV_SEED_IMAGE=clamav/clamav:1.5
 ```
 
-They are optional overrides in `.env.local`; the current Compose file supplies these defaults. Keep any deliberately configured, working mirror. If changing these values, repeat step 2 before refreshing. The helper uses host Docker access and does not send uploaded user files or application credentials to the mirror.
+Remove any legacy `CLAMAV_DATABASE_MIRROR=https://packages.microsoft.com/clamav` line from `.env.local`; the Microsoft documentation says ClamAV content under `/clamav` is unsupported. A custom HTTPS mirror may be set only when its daily database stays within the configured freshness limit. Do not raise `CLAMAV_MAX_SIGNATURE_AGE_SECONDS` to make stale signatures pass. If changing these values, repeat step 2 before refreshing. The helper uses host Docker access and does not send uploaded user files or application credentials to the mirror.
 
 ## 4. Enable automatic refresh
 
